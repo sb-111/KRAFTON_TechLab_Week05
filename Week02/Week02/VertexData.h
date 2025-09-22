@@ -7,12 +7,12 @@ struct FVertexSimple
     FVector4 Color;
 };
 
-struct FVertexDynamic
+struct FVertexPNCT
 {
     FVector Position;
+    FVector4 Normal;
     FVector4 Color;
     FVector2D UV;
-    FVector4 Normal;
 };
 
 struct FBillboardVertexInfo {

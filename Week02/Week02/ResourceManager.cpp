@@ -2,6 +2,8 @@
 #include "MeshLoader.h"
 #include "ObjectFactory.h"
 #include "d3dtk/DDSTextureLoader.h"
+#include "MeshBillboard.h"
+#include "MeshPC.h"
 
 #define GRIDNUM 100
 #define AXISLENGTH 100
@@ -24,17 +26,19 @@ UResourceManager& UResourceManager::GetInstance()
 void UResourceManager::Initialize(ID3D11Device* InDevice, ID3D11DeviceContext* InContext)
 {
     Device = InDevice;
-    Resources.SetNum(static_cast<uint8>(ResourceType::End));
+    //Resources.SetNum(static_cast<uint8>(ResourceType::End));
 
     Context = InContext;
+
+    InitShaderILMap();
+    InitTexToShaderMap();
     //CreateGridMesh(GRIDNUM,"Grid");
     //CreateAxisMesh(AXISLENGTH,"Axis");
     CreateTextBillboardMesh();//"TextBillboard"
 
     CreateTextBillboardTexture();
 
-    CreateDefaultShader();
-    
+    CreateDefaultShader(); 
 }
 
 //FResourceData* UResourceManager::CreateOrGetResourceData(const FString& Name, uint32 Size , const TArray<uint32>& Indicies)
@@ -141,17 +145,15 @@ void UResourceManager::Clear()
         MaterialMap.clear();
     }
 
-    for (auto& Array : Resources)
+    for (auto& Resource : Resources)
     {
-        for (auto& Resource : Array)
+
+        if(Resource.second)
         {
-            if(Resource.second)
-            {
-                DeleteObject(Resource.second);
-                Resource.second = nullptr;
-            }
+            DeleteObject(Resource.second);
+            Resource.second = nullptr;
         }
-        Array.Empty();
+
     }
     Resources.Empty();
 
@@ -199,9 +201,9 @@ void UResourceManager::CreateAxisMesh(float Length, const FString& FilePath)
     MeshData->Color = axisColors;
     MeshData->Indices = axisIndices;
 
-    UMesh* Mesh = NewObject<UMesh>();
+    UMesh* Mesh = NewObject<UMeshPC>();
     Mesh->Load(MeshData, Device);
-    Add<UMesh>("Axis", Mesh);
+    Add<UMeshPC>("Axis", Mesh);
 
     UMeshLoader::GetInstance().AddMeshData("Axis", MeshData);
 }
@@ -222,13 +224,13 @@ void UResourceManager::CreateTextBillboardMesh()
 
 
     //if(UResourceManager::GetInstance().Get<UMaterial>())
-    UMesh* Mesh = NewObject<UMesh>();
+    UMeshBillboard* Mesh = NewObject<UMeshBillboard>();
     FMeshData* BillboardData = new FMeshData;
     BillboardData->Indices = Indices;
     BillboardData->Vertices.resize(100);
     BillboardData->Color.resize(100);
     BillboardData->UV.resize(100);
-    Mesh->Load(BillboardData, Device, EVertexLayoutType::PositionBillBoard);
+    Mesh->Load(BillboardData, Device);
     Add<UMesh>("TextBillboard", Mesh);
     UMeshLoader::GetInstance().AddMeshData("TextBillboard", BillboardData);
 }
@@ -312,9 +314,9 @@ void UResourceManager::CreateGridMesh(int N, const FString& FilePath)
     MeshData->Color = gridColors;
     MeshData->Indices = gridIndices;
 
-    UMesh* Mesh = NewObject<UMesh>();
+    UMesh* Mesh = NewObject<UMeshPC>();
     Mesh->Load(MeshData, Device);
-    Add<UMesh>("Grid", Mesh);
+    Add<UMeshPC>("Grid", Mesh);
 
     UMeshLoader::GetInstance().AddMeshData("Grid", MeshData);
 }
@@ -371,19 +373,54 @@ void UResourceManager::CreateBoxWireframeMesh(const FVector& Min, const FVector&
     MeshData->Color = colors;
     MeshData->Indices = indices;
 
-    UMesh* Mesh = NewObject<UMesh>();
+    UMesh* Mesh = NewObject<UMeshPC>();
     Mesh->Load(MeshData, Device);
     //Mesh->SetTopology(EPrimitiveTopology::LineList); // ✅ 꼭 LineList로 설정
 
-    Add<UMesh>(FilePath, Mesh);
+    Add<UMeshPC>(FilePath, Mesh);
 
     UMeshLoader::GetInstance().AddMeshData(FilePath, MeshData);
 }
 
 void UResourceManager::CreateDefaultShader()
 {
-    Load<UShader>("Primitive.hlsl", EVertexLayoutType::PositionColor);
-    Load<UShader>("TextBillboard.hlsl", EVertexLayoutType::PositionBillBoard);
+    //Load<UShader>("Primitive.hlsl", EVertexLayoutType::PositionColor);
+    //Load<UShader>("TextBillboard.hlsl", EVertexLayoutType::PositionBillBoard);
+}
+
+// Shader(.hlsl)와 알맞는 Input Layout(D3D11_INPUT_ELEMENT_DESC[])을 미리 Map에 매칭시켜서 셰이더 이름 하나만으로도 찾아올 수 있게 함
+void UResourceManager::InitShaderILMap()
+{
+    TArray<D3D11_INPUT_ELEMENT_DESC> layout;
+
+    layout.Add({ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    layout.Add({ "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    ShaderToInputLayoutMap["ShaderLine.hlsl"] = layout;
+    ShaderToInputLayoutMap["Primitive.hlsl"] = layout;
+    layout.clear();
+
+    layout.Add({ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    layout.Add({ "NORMAL", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    layout.Add({ "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    layout.Add({ "TEXTURE", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    ShaderToInputLayoutMap["StaticMeshShader.hlsl"] = layout;
+    layout.clear();
+
+    layout.Add({ "WORLDPOSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    layout.Add({ "SIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    layout.Add({ "UVRECT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0 });
+    ShaderToInputLayoutMap["TextBillboard.hlsl"] = layout;
+}
+
+void UResourceManager::InitTexToShaderMap()
+{
+    TextureToShaderMap["TextBillboard.dds"] = "TextBillboard.hlsl";
+    //if (InLayoutType == EVertexLayoutType::PositionColor)
+    //    shaderName = "Primitive.hlsl";
+    //else if (InLayoutType == EVertexLayoutType::PositionBillBoard)
+    //    shaderName = "TextBillboard.hlsl";
+    //else if (InLayoutType == EVertexLayoutType::PositionCollisionDebug)
+    //    shaderName = "CollisionDebug.hlsl";
 }
 
 

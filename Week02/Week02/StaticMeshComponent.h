@@ -2,8 +2,10 @@
 #include "MeshComponent.h"
 #include "Enums.h"
 #include "StaticMesh.h"
+#include "MeshPNCT.h"
+#include "Mesh.h"
 
-class StaticMesh;
+class UStaticMesh;
 class UMesh;
 class UShader;
 class UTexture;
@@ -21,5 +23,6 @@ public:
     void Render(URenderer* Renderer, const FMatrix& View, const FMatrix& Proj) override;
     
 protected:
+    //UMesh* SMesh = nullptr;
 };
 

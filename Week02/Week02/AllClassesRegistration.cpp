@@ -38,6 +38,11 @@
 #include "Texture.h"
 #include "Material.h"
 #include "DynamicMesh.h"
+#include "TestStaticMeshComponent.h"
+#include "MeshPC.h"
+#include "MeshPNCT.h"
+#include "MeshBillboard.h"
+
 // ... (rest of the file)
 IMPLEMENT_CLASS(UWorld)
 
@@ -102,3 +107,8 @@ IMPLEMENT_CLASS(UMesh)
 IMPLEMENT_CLASS(UShader)
 IMPLEMENT_CLASS(UTexture)
 IMPLEMENT_CLASS(UDynamicMesh)
+
+IMPLEMENT_CLASS(TestStaticMeshComponent)
+IMPLEMENT_CLASS(UMeshPC)
+IMPLEMENT_CLASS(UMeshPNCT)
+IMPLEMENT_CLASS(UMeshBillboard)

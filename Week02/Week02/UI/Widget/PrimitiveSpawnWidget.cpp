@@ -225,8 +225,8 @@ void UPrimitiveSpawnWidget::SpawnActors() const
 			// StaticMeshComponent에 메시 설정 (API가 있다면)
 			if (auto* MeshComp = Cast<UMeshComponent>(NewActor->GetStaticMeshComponent()))
 			{
-				MeshComp->SetMeshResource(MeshPath);
-				MeshComp->SetMaterial("Primitive.hlsl", EVertexLayoutType::PositionColor);
+				MeshComp->SetMeshResource<UMeshPNCT>(MeshPath);
+				MeshComp->SetMaterial("Primitive.hlsl");
 				if (MeshPath == "Sphere.obj")
 				{
 					Cast<AStaticMeshActor>(NewActor)->SetCollisionComponent(EPrimitiveType::Sphere);

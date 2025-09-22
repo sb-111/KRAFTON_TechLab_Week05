@@ -11,8 +11,8 @@ public:
     UMesh() = default;
     virtual ~UMesh() override;
 
-    void Load(const FString& InFilePath, ID3D11Device* InDevice, EVertexLayoutType InVertexType = EVertexLayoutType::PositionColor);
-    void Load(FMeshData* InData, ID3D11Device* InDevice, EVertexLayoutType InVertexType = EVertexLayoutType::PositionColor);
+    virtual void Load(const FString& InFilePath, ID3D11Device* InDevice);
+    virtual void Load(FMeshData* InData, ID3D11Device* InDevice);
 
     ID3D11Buffer* GetVertexBuffer() const { return VertexBuffer; }
     ID3D11Buffer* GetIndexBuffer() const { return IndexBuffer; }
@@ -21,9 +21,9 @@ public:
     void SetIndexCount(uint32 Cnt) { IndexCount = Cnt; }
 
     const FMeshData* GetMeshData() const { return MeshDataCPU; }
-private:
-    void CreateVertexBuffer(FMeshData* InMeshData, ID3D11Device* InDevice, EVertexLayoutType InVertexType);
-    void CreateIndexBuffer(FMeshData* InMeshData, ID3D11Device* InDevice);
+protected:
+    virtual void CreateVertexBuffer(FMeshData* InMeshData, ID3D11Device* InDevice);
+    virtual void CreateIndexBuffer(FMeshData* InMeshData, ID3D11Device* InDevice);
     void ReleaseResources();
 
     ID3D11Buffer* VertexBuffer = nullptr;

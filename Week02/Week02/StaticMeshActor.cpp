@@ -40,9 +40,10 @@ void AStaticMeshActor::SetStaticMeshComponent(UStaticMeshComponent* InStaticMesh
 
 void AStaticMeshActor::SetCollisionComponent(EPrimitiveType InType)
 {
-    if (UMeshComponent* MeshComp = Cast<UMeshComponent>(StaticMeshComponent)) {
+    if (UMeshComponent* MeshComp = Cast<UMeshComponent>(StaticMeshComponent))
+    {
         MeshComp->GetMeshResource()->GetMeshData();
-        CollisionComponent->SetFromVertices(MeshComp->GetMeshResource()->GetMeshData()->Vertices);
+        CollisionComponent->SetFromVertices (MeshComp->GetMeshResource()->GetMeshData()->Vertices);
         CollisionComponent->SetPrimitiveType(InType);
     }
 }

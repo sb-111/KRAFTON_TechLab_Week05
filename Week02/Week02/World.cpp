@@ -9,6 +9,7 @@
 #include "TextRenderComponent.h"
 #include "AABoundingBoxComponent.h"
 #include "Mesh.h"
+#include "MeshPC.h"
 
 UWorld::UWorld() : ResourceManager(UResourceManager::GetInstance())
 , UIManager(UUIManager::GetInstance())
@@ -82,15 +83,14 @@ static void DebugRTTI_UObject(UObject* Obj, const char* Title)
 
 void UWorld::Initialize()
 {
-    // === Scene 로딩 (임시) 및 Actor초기화  ===
     auto Primitives = FSceneLoader::Load("WorldData.Scene");
     for (auto Primitive : Primitives)
     {
         FString PrimitiveType = Primitive.Type + ".obj";
-
+    
         AActor* Actor = NewObject<AStaticMeshActor>();
-        Cast<AStaticMeshActor>(Actor)->GetStaticMeshComponent()->SetMeshResource(PrimitiveType);
-        Cast<AStaticMeshActor>(Actor)->GetStaticMeshComponent()->SetMaterial("Primitive.hlsl", EVertexLayoutType::PositionColor);
+        Cast<AStaticMeshActor>(Actor)->GetStaticMeshComponent()->SetMeshResource<UMeshPC>(PrimitiveType);
+        Cast<AStaticMeshActor>(Actor)->GetStaticMeshComponent()->SetMaterial("Primitive.hlsl");
 		if(PrimitiveType == "Sphere.obj")
             Cast<AStaticMeshActor>(Actor)->SetCollisionComponent(EPrimitiveType::Sphere);
         else
@@ -376,8 +376,8 @@ void UWorld::LoadScene(const FString& SceneName)
                 Primitive.Scale)
         );
         FString MeshType = ToObjFileName(Primitive.Type);
-        StaticMeshActor->GetStaticMeshComponent()->SetMeshResource(ToObjFileName(Primitive.Type));
-        StaticMeshActor->GetStaticMeshComponent()->SetMaterial("Primitive.hlsl", EVertexLayoutType::PositionColor);
+        StaticMeshActor->GetStaticMeshComponent()->SetMeshResource<UMeshPNCT>(ToObjFileName(Primitive.Type));
+        StaticMeshActor->GetStaticMeshComponent()->SetMaterial("Primitive.hlsl");
         if (MeshType == "Sphere.obj")
         {
             Cast<AStaticMeshActor>(StaticMeshActor)->SetCollisionComponent(EPrimitiveType::Sphere);

@@ -1,5 +1,8 @@
 ﻿#pragma once
 #include "PrimitiveComponent.h"
+#include "MeshPNCT.h"
+
+class TestMaterial;
 
 class UMeshComponent : public UPrimitiveComponent
 {
@@ -11,7 +14,19 @@ protected:
     ~UMeshComponent() override;
 
 public:
-    virtual void SetMeshResource(const FString& FilePath);
+    template<typename T>
+    void SetMeshResource(const FString& FilePath)
+    {
+        if (UResourceManager::GetInstance().Get<T>(FilePath))
+        {
+            MeshResource = UResourceManager::GetInstance().Get<T>(FilePath);
+        }
+        else
+        {
+            MeshResource = UResourceManager::GetInstance().Load<T>(FilePath);
+        }
+    }
+
     virtual UMesh* GetMeshResource() const { return MeshResource; }
 
 

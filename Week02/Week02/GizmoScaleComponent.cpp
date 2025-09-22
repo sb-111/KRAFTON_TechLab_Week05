@@ -1,10 +1,11 @@
 ﻿#include "pch.h"
 #include "GizmoScaleComponent.h"
+#include "MeshPC.h"
 
 UGizmoScaleComponent::UGizmoScaleComponent()
 {
-    SetMeshResource("ScaleHandle.obj");
-    SetMaterial("Primitive.hlsl", EVertexLayoutType::PositionColor);
+    SetMeshResource<UMeshPC>("ScaleHandle.obj");
+    SetMaterial("Primitive.hlsl");
 }
 
 UGizmoScaleComponent::~UGizmoScaleComponent()

@@ -19,9 +19,8 @@ UTextRenderComponent::UTextRenderComponent()
         Indices.push_back(i * 4 + 3);
     }
 	
-
     //if(UResourceManager::GetInstance().Get<UMaterial>())
-    MeshResource = UResourceManager::GetInstance().Get<UMesh>("TextBillboard");
+    MeshResource = static_cast<UMeshPNCT*>(UResourceManager::GetInstance().Get<UMesh>("TextBillboard"));
     Material = NewObject<UMaterial>();
     UResourceManager::GetInstance().Add<UMaterial>("TextBillboard", Material);
 
@@ -136,7 +135,9 @@ void UTextRenderComponent::Render(URenderer* Renderer, const FMatrix& View, cons
 {
     if (Owner->GetIsPicked() == true)
     {
-        Material->Load("TextBillboard.dds", Renderer->GetRHIDevice()->GetDevice(), EVertexLayoutType::PositionBillBoard);//texture 불러오기 초기화는 ResourceManager Initialize() -> CreateTextBillboardTexture();
+        //Material->Load("TextBillboard.dds", Renderer->GetRHIDevice()->GetDevice());//texture 불러오기 초기화는 ResourceManager Initialize() -> CreateTextBillboardTexture();
+        Material->SetShader(UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl"));
+        Material->SetTexture(UResourceManager::GetInstance().Load<UTexture>("TextBillboard.dds"));
         ACameraActor* CameraActor = GetOwner()->GetWorld()->GetCameraActor();
         FVector CamRight = CameraActor->GetActorRight();
         FVector CamUp = CameraActor->GetActorUp();

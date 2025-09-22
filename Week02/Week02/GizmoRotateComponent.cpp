@@ -1,10 +1,11 @@
 ﻿#include "pch.h"
 #include "GizmoRotateComponent.h"
+#include "MeshPC.h"
 
 UGizmoRotateComponent::UGizmoRotateComponent()
 {
-    SetMeshResource("RotationHandle.obj");
-    SetMaterial("Primitive.hlsl", EVertexLayoutType::PositionColor);
+    SetMeshResource<UMeshPC>("RotationHandle.obj");
+    SetMaterial("Primitive.hlsl");
 }
 
 UGizmoRotateComponent::~UGizmoRotateComponent()

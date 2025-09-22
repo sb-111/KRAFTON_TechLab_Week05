@@ -159,13 +159,13 @@ void URenderer::InitializeLineBatch()
     // Initialize with maximum capacity (MAX_LINES * 2 vertices, MAX_LINES * 2 indices)
     uint32 maxVertices = MAX_LINES * 2;
     uint32 maxIndices = MAX_LINES * 2;
-    DynamicLineMesh->Load(maxVertices, maxIndices, RHIDevice->GetDevice(), EVertexLayoutType::PositionColor);
+    DynamicLineMesh->Load(maxVertices, maxIndices, RHIDevice->GetDevice());
 
     // Create FMeshData for accumulating line data
     LineBatchData = new FMeshData();
     
     // Load line shader
-    LineShader = UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl", EVertexLayoutType::PositionColor);
+    LineShader = UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl");
 }
 
 void URenderer::BeginLineBatch()
