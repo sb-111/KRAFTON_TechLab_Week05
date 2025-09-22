@@ -136,8 +136,9 @@ void UTextRenderComponent::Render(URenderer* Renderer, const FMatrix& View, cons
     if (Owner->GetIsPicked() == true)
     {
         //Material->Load("TextBillboard.dds", Renderer->GetRHIDevice()->GetDevice());//texture 불러오기 초기화는 ResourceManager Initialize() -> CreateTextBillboardTexture();
-        Material->SetShader(UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl"));
+        Material->SetShader(UResourceManager::GetInstance().Load<UShader>("TextBillboard.hlsl"));
         Material->SetTexture(UResourceManager::GetInstance().Load<UTexture>("TextBillboard.dds"));
+        //TextureFilePath = "TextBillboard.dds";
         ACameraActor* CameraActor = GetOwner()->GetWorld()->GetCameraActor();
         FVector CamRight = CameraActor->GetActorRight();
         FVector CamUp = CameraActor->GetActorUp();

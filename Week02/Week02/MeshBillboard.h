@@ -18,8 +18,6 @@ protected:
     virtual void CreateVertexBuffer(FMeshData* InMeshData, ID3D11Device* InDevice);
     virtual void CreateIndexBuffer(FMeshData* InMeshData, ID3D11Device* InDevice);
 
-    ID3D11Buffer* VertexBuffer = nullptr;
-
     EVertexLayoutType VertexType = EVertexLayoutType::PositionColor;  // 버텍스 타입
 
 };

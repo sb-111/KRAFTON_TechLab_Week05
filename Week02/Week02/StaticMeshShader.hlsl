@@ -87,8 +87,6 @@ PS_INPUT mainVS(VS_INPUT input)
         }
         
     }
-    
-    
     // Pass the color to the pixel shader
     output.t = input.t;
     return output;

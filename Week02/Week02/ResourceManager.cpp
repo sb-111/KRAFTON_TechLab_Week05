@@ -4,6 +4,7 @@
 #include "d3dtk/DDSTextureLoader.h"
 #include "MeshBillboard.h"
 #include "MeshPC.h"
+#include "MeshPNCT.h"
 
 #define GRIDNUM 100
 #define AXISLENGTH 100
@@ -201,9 +202,9 @@ void UResourceManager::CreateAxisMesh(float Length, const FString& FilePath)
     MeshData->Color = axisColors;
     MeshData->Indices = axisIndices;
 
-    UMesh* Mesh = NewObject<UMeshPC>();
+    UMesh* Mesh = NewObject<UMeshPNCT>();
     Mesh->Load(MeshData, Device);
-    Add<UMeshPC>("Axis", Mesh);
+    Add<UMeshPNCT>("Axis", Mesh);
 
     UMeshLoader::GetInstance().AddMeshData("Axis", MeshData);
 }
@@ -231,7 +232,7 @@ void UResourceManager::CreateTextBillboardMesh()
     BillboardData->Color.resize(100);
     BillboardData->UV.resize(100);
     Mesh->Load(BillboardData, Device);
-    Add<UMesh>("TextBillboard", Mesh);
+    Add<UMeshBillboard>("TextBillboard", Mesh);
     UMeshLoader::GetInstance().AddMeshData("TextBillboard", BillboardData);
 }
 
@@ -434,7 +435,7 @@ void UResourceManager::CreateTextBillboardTexture()
 
 void UResourceManager::UpdateDynamicVertexBuffer(const FString& Name, TArray<FBillboardVertexInfo_GPU>& vertices)
 {
-    UMesh* Mesh = Get<UMesh>(Name);
+    UMeshBillboard* Mesh = Get<UMeshBillboard>(Name);
     Mesh->SetIndexCount(vertices.size()*2);
     D3D11_MAPPED_SUBRESOURCE mappedResource;
     Context->Map(Mesh->GetVertexBuffer(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);//리소스 데이터의 버텍스 데이터를 mappedResource에 매핑
