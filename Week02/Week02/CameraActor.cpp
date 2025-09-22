@@ -111,7 +111,7 @@ void ACameraActor::ProcessCameraRotation(float DeltaSeconds)
     UInputManager& InputManager = UInputManager::GetInstance();
     UUIManager& UIManager = UUIManager::GetInstance();
     
-    FVector2D MouseDelta = InputManager.GetMouseDelta();
+    FVector2 MouseDelta = InputManager.GetMouseDelta();
     
     if (MouseDelta.X == 0.0f && MouseDelta.Y == 0.0f) return;
 

@@ -22,11 +22,11 @@ FRay MakeRayFromMouse(const FMatrix& InView,
 {
     // 1) Mouse to NDC (DirectX viewport convention: origin top-left)
     //    Query current screen size from InputManager
-    FVector2D screen = UInputManager::GetInstance().GetScreenSize();
+    FVector2 screen = UInputManager::GetInstance().GetScreenSize();
     float viewportW = (screen.X > 1.0f) ? screen.X : 1.0f;
     float viewportH = (screen.Y > 1.0f) ? screen.Y : 1.0f;
 
-    const FVector2D MousePosition = UInputManager::GetInstance().GetMousePosition();
+    const FVector2 MousePosition = UInputManager::GetInstance().GetMousePosition();
     const float NdcX = (2.0f * MousePosition.X / viewportW) - 1.0f;
     const float NdcY = 1.0f - (2.0f * MousePosition.Y / viewportH);
 
@@ -63,11 +63,11 @@ FRay MakeRayFromMouseWithCamera(const FMatrix& InView,
                                 const FVector& CameraForward)
 {
     // 1) Mouse to NDC (DirectX viewport convention: origin top-left)
-    FVector2D screen = UInputManager::GetInstance().GetScreenSize();
+    FVector2 screen = UInputManager::GetInstance().GetScreenSize();
     float viewportW = (screen.X > 1.0f) ? screen.X : 1.0f;
     float viewportH = (screen.Y > 1.0f) ? screen.Y : 1.0f;
 
-    const FVector2D MousePosition = UInputManager::GetInstance().GetMousePosition();
+    const FVector2 MousePosition = UInputManager::GetInstance().GetMousePosition();
     const float NdcX = (2.0f * MousePosition.X / viewportW) - 1.0f;
     const float NdcY = 1.0f - (2.0f * MousePosition.Y / viewportH);
 
@@ -358,7 +358,7 @@ uint32 CPickingSystem::IsHoveringGizmo(AGizmoActor* GizmoTransActor, const ACame
     return ClosestAxis;
 }
 
-void CPickingSystem::DragActorWithGizmo(AActor* Actor, AGizmoActor*  GizmoActor,uint32 GizmoAxis, const FVector2D& MouseDelta, const ACameraActor* Camera, EGizmoMode InGizmoMode)
+void CPickingSystem::DragActorWithGizmo(AActor* Actor, AGizmoActor*  GizmoActor,uint32 GizmoAxis, const FVector2& MouseDelta, const ACameraActor* Camera, EGizmoMode InGizmoMode)
 {
     
     if (!Actor || !Camera || GizmoAxis == 0) 

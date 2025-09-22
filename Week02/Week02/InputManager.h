@@ -42,10 +42,10 @@ public:
     void ProcessMessage(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 
     // 마우스 함수들
-    FVector2D GetMousePosition() const { return MousePosition; }
-    FVector2D GetMouseDelta() const { return MousePosition - PreviousMousePosition; }
+    FVector2 GetMousePosition() const { return MousePosition; }
+    FVector2 GetMouseDelta() const { return MousePosition - PreviousMousePosition; }
     // 화면 크기 (픽셀) - 매 호출 시 동적 조회
-    FVector2D GetScreenSize() const;
+    FVector2 GetScreenSize() const;
 
     bool IsMouseButtonDown(EMouseButton Button) const;
     bool IsMouseButtonPressed(EMouseButton Button) const; // 이번 프레임에 눌림
@@ -76,10 +76,10 @@ private:
     HWND WindowHandle;
 
     // 마우스 상태
-    FVector2D MousePosition;
-    FVector2D PreviousMousePosition;
+    FVector2 MousePosition;
+    FVector2 PreviousMousePosition;
     // 스크린/뷰포트 사이즈 (클라이언트 영역 픽셀)
-    FVector2D ScreenSize;
+    FVector2 ScreenSize;
     bool MouseButtons[MaxMouseButtons];
     bool PreviousMouseButtons[MaxMouseButtons];
 

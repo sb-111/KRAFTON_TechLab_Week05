@@ -49,27 +49,27 @@ struct FTransform;
 // ─────────────────────────────
 // FVector (2D Vector)
 // ─────────────────────────────
-struct FVector2D
+struct FVector2
 {
     float X, Y;
 
-    FVector2D(float InX = 0.0f, float InY = 0.0f) : X(InX), Y(InY)
+    FVector2(float InX = 0.0f, float InY = 0.0f) : X(InX), Y(InY)
     {
     }
 
-    FVector2D operator-(const FVector2D& Other) const
+    FVector2 operator-(const FVector2& Other) const
     {
-        return FVector2D(X - Other.X, Y - Other.Y);
+        return FVector2(X - Other.X, Y - Other.Y);
     }
 
-    FVector2D operator+(const FVector2D& Other) const
+    FVector2 operator+(const FVector2& Other) const
     {
-        return FVector2D(X + Other.X, Y + Other.Y);
+        return FVector2(X + Other.X, Y + Other.Y);
     }
 
-    FVector2D operator*(float Scalar) const
+    FVector2 operator*(float Scalar) const
     {
-        return FVector2D(X * Scalar, Y * Scalar);
+        return FVector2(X * Scalar, Y * Scalar);
     }
 
     float Length() const
@@ -77,12 +77,12 @@ struct FVector2D
         return std::sqrt(X * X + Y * Y);
     }
 
-    FVector2D GetNormalized() const
+    FVector2 GetNormalized() const
     {
         float Len = Length();
         if (Len > 0.0001f)
-            return FVector2D(X / Len, Y / Len);
-        return FVector2D(0.0f, 0.0f);
+            return FVector2(X / Len, Y / Len);
+        return FVector2(0.0f, 0.0f);
     }
 };
 

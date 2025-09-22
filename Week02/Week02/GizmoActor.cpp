@@ -250,7 +250,7 @@ EGizmoMode AGizmoActor::GetGizmoMode() const
 }
 
 // 개선된 축 투영 함수 - 수직 각도에서도 안정적
-static FVector2D GetStableAxisDirection(const FVector& WorldAxis, const ACameraActor* Camera)
+static FVector2 GetStableAxisDirection(const FVector& WorldAxis, const ACameraActor* Camera)
 {
     const FVector CameraRight = Camera->GetRight();
     const FVector CameraUp = Camera->GetUp();
@@ -271,13 +271,13 @@ static FVector2D GetStableAxisDirection(const FVector& WorldAxis, const ACameraA
         {
             // Right 성분이 더 클 때: X축 우선
             float Sign = FVector::Dot(WorldAxis, CameraRight) > 0 ? 1.0f : -1.0f;
-            return FVector2D(Sign, 0.0f);
+            return FVector2(Sign, 0.0f);
         }
         else
         {
             // Up 성분이 더 클 때: Y축 우선 (DirectX는 Y가 아래쪽이므로 반전)
             float Sign = FVector::Dot(WorldAxis, CameraUp) > 0 ? -1.0f : 1.0f;
-            return FVector2D(0.0f, Sign);
+            return FVector2(0.0f, Sign);
         }
     }
     
@@ -286,7 +286,7 @@ static FVector2D GetStableAxisDirection(const FVector& WorldAxis, const ACameraA
     float UpDot = FVector::Dot(WorldAxis, CameraUp);
     
     // DirectX 스크린 좌표계 고려 (Y축 반전)
-    FVector2D ScreenDirection = FVector2D(RightDot, -UpDot);
+    FVector2 ScreenDirection = FVector2(RightDot, -UpDot);
     
     // 안전한 정규화 (최소 길이 보장)
     float Length = ScreenDirection.Length();
@@ -296,7 +296,7 @@ static FVector2D GetStableAxisDirection(const FVector& WorldAxis, const ACameraA
     }
     
     // 예외 상황: 기본 X축 방향
-    return FVector2D(1.0f, 0.0f);
+    return FVector2(1.0f, 0.0f);
 }
 
 void AGizmoActor::OnDrag(AActor* Target, uint32 GizmoAxis, float MouseDeltaX, float MouseDeltaY, const ACameraActor* Camera)
@@ -305,11 +305,11 @@ void AGizmoActor::OnDrag(AActor* Target, uint32 GizmoAxis, float MouseDeltaX, fl
         return;
 
     // 화면 크기 정보 가져오기
-    FVector2D ScreenSize = UInputManager::GetInstance().GetScreenSize();
+    FVector2 ScreenSize = UInputManager::GetInstance().GetScreenSize();
     float Sensitivity = 0.05f; // 이동 민감도 조절
 
     // 마우스 델타를 정규화 (-1 ~ 1)
-    FVector2D MouseDelta = FVector2D(MouseDeltaX / ScreenSize.X, MouseDeltaY / ScreenSize.Y);
+    FVector2 MouseDelta = FVector2(MouseDeltaX / ScreenSize.X, MouseDeltaY / ScreenSize.Y);
 
     FVector Axis{};
     FVector GizmoPosition = GetActorLocation();
@@ -340,7 +340,7 @@ void AGizmoActor::OnDrag(AActor* Target, uint32 GizmoAxis, float MouseDeltaX, fl
     case EGizmoMode::Translate:
     {
         // 안정적인 축 방향 계산
-        FVector2D ScreenAxis = GetStableAxisDirection(Axis, Camera);
+        FVector2 ScreenAxis = GetStableAxisDirection(Axis, Camera);
 
         // 스크린 공간에서 마우스 이동과 축 방향의 내적으로 이동량 계산
         float Movement = (MouseDelta.X * ScreenAxis.X + MouseDelta.Y * ScreenAxis.Y) * Sensitivity * 200.0f;
@@ -374,7 +374,7 @@ void AGizmoActor::OnDrag(AActor* Target, uint32 GizmoAxis, float MouseDeltaX, fl
         }
 
         // 안정적인 축 방향 계산
-        FVector2D ScreenAxis = GetStableAxisDirection(Axis, Camera);
+        FVector2 ScreenAxis = GetStableAxisDirection(Axis, Camera);
 
         // 스크린 공간에서 마우스 이동과 축 방향의 내적으로 스케일 변화량 계산
         float Movement = (MouseDelta.X * ScreenAxis.X + MouseDelta.Y * ScreenAxis.Y) * Sensitivity * 50.0f;
@@ -544,7 +544,7 @@ void AGizmoActor::ProcessGizmoDragging(float DeltaSeconds)
 
     if (InputManager->IsMouseButtonDown(LeftButton))
     {
-        FVector2D MouseDelta = InputManager->GetMouseDelta();
+        FVector2 MouseDelta = InputManager->GetMouseDelta();
         if ((MouseDelta.X * MouseDelta.X + MouseDelta.Y * MouseDelta.Y) > 0.0f)
         {
             OnDrag(TargetActor, InputManager->GetDraggingAxis(), MouseDelta.X, MouseDelta.Y, CameraActor);

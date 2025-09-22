@@ -30,8 +30,8 @@ UInputInformationWidget::~UInputInformationWidget()
 
 void UInputInformationWidget::Initialize()
 {
-	LastMousePosition = FVector2D(0.0f, 0.0f);
-	MouseDelta = FVector2D(0.0f, 0.0f);
+	LastMousePosition = FVector2(0.0f, 0.0f);
+	MouseDelta = FVector2(0.0f, 0.0f);
 	UE_LOG("InputInformationWidget: Successfully Initialized");
 }
 
@@ -93,8 +93,8 @@ void UInputInformationWidget::RenderMouseInfo()
 	ImGui::Separator();
 	
 	UInputManager& InputManager = UInputManager::GetInstance();
-	FVector2D CurrentMousePos = InputManager.GetMousePosition();
-	FVector2D ScreenSize = InputManager.GetScreenSize();
+	FVector2 CurrentMousePos = InputManager.GetMousePosition();
+	FVector2 ScreenSize = InputManager.GetScreenSize();
 	
 	ImGui::Text("Mouse Position: (%.0f, %.0f)", CurrentMousePos.X, CurrentMousePos.Y);
 	ImGui::Text("Mouse Delta: (%.2f, %.2f)", MouseDelta.X, MouseDelta.Y);
@@ -161,7 +161,7 @@ void UInputInformationWidget::RenderMouseInfo()
 	ImGui::Text("Normalized Position: (%.3f, %.3f)", NormalizedX, NormalizedY);
 
 	// 현재 마우스 위치를 히스토리에 추가
-	MousePositionHistory.Add(FVector2D(NormalizedX, NormalizedY));
+	MousePositionHistory.Add(FVector2(NormalizedX, NormalizedY));
 	if (MousePositionHistory.Num() > MaxHistorySize)
 	{
 		MousePositionHistory.RemoveAt(0);

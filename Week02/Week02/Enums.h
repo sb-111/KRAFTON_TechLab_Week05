@@ -31,7 +31,7 @@ struct FMeshData
     // 중복 없는 정점
     TArray<FVector4> Color;//also can be UVRect
     // UV 좌표
-    TArray<FVector2D> UV;//also can be Billboard size
+    TArray<FVector2> UV;//also can be Billboard size
     // 노말 좌표
     TArray<FVector4> Normal;
     //

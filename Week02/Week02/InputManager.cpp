@@ -346,7 +346,7 @@ void UInputManager::UpdateKeyState(int KeyCode, bool bPressed)
     }
 }
 
-FVector2D UInputManager::GetScreenSize() const
+FVector2 UInputManager::GetScreenSize() const
 {
     // 우선 ImGui 컨텍스트가 있으면 IO의 DisplaySize 사용
     if (ImGui::GetCurrentContext() != nullptr)
@@ -356,7 +356,7 @@ FVector2D UInputManager::GetScreenSize() const
         float h = io.DisplaySize.y;
         if (w > 1.0f && h > 1.0f)
         {
-            return FVector2D(w, h);
+            return FVector2(w, h);
         }
     }
 
@@ -371,8 +371,8 @@ FVector2D UInputManager::GetScreenSize() const
             float h = static_cast<float>(rc.bottom - rc.top);
             if (w <= 0.0f) w = 1.0f;
             if (h <= 0.0f) h = 1.0f;
-            return FVector2D(w, h);
+            return FVector2(w, h);
         }
     }
-    return FVector2D(1.0f, 1.0f);
+    return FVector2(1.0f, 1.0f);
 }

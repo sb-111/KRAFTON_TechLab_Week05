@@ -263,8 +263,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             frameCount++;
             if (frameCount % 60 == 0) // 60프레임마다 출력
             {
-                FVector2D mousePos = InputMgr.GetMousePosition();
-                FVector2D mouseDelta = InputMgr.GetMouseDelta();
+                FVector2 mousePos = InputMgr.GetMousePosition();
+                FVector2 mouseDelta = InputMgr.GetMouseDelta();
                 char debugMsg[128];
             }
         }
