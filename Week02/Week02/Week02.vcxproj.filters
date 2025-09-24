@@ -372,6 +372,9 @@
     <ClCompile Include="RenderViewportSwitcherWidget.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="MenuBarWidget.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Primitive.hlsl">
@@ -668,6 +671,12 @@
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="RenderViewportSwitcherWidget.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="MenuBarWidget.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneRotationUtils.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
   </ItemGroup>
