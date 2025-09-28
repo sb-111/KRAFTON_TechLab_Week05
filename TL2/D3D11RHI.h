@@ -108,6 +108,11 @@ public:
     {
         return SwapChain;
     }
+    
+    inline ID3D11ShaderResourceView* GetDepthBufferSRV()
+    {
+        return DepthBufferSRV;
+    }
 
 private:
     void CreateDeviceAndSwapChain(HWND hWindow) override; // 여기서 디바이스, 디바이스 컨택스트, 스왑체인, 뷰포트를 초기화한다
@@ -151,6 +156,7 @@ private:
     ID3D11Texture2D* FrameBuffer{}; //
     ID3D11RenderTargetView* RenderTargetView{}; //
     ID3D11DepthStencilView* DepthStencilView{}; //
+    ID3D11ShaderResourceView* DepthBufferSRV{}; // HZB를 위한 Depth Buffer SRV
 
     // 버퍼 핸들
     ID3D11Buffer* ModelCB{};

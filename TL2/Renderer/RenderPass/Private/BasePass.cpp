@@ -10,6 +10,7 @@
 #include "../../../World.h"
 #include "../../../RHIDevice.h"
 #include "../../../SelectionManager.h"
+#include "../../../FOcclusionCuller.h"
 
 // Cast<> 템플릿을 위한 필요한 클래스 헤더들
 #include "../../../StaticMeshActor.h"
@@ -64,11 +65,24 @@ void FBasePass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     FMatrix ViewMatrix = Camera->GetViewMatrix();
     FMatrix ProjectionMatrix = Camera->GetProjectionMatrix(ViewportAspectRatio, Viewport);
 
-    // 뷰 모드 설정 (CommandList로 처리)
+    // 뉴 모드 설정 (CommandList로 처리)
     EViewModeIndex ViewModeIndex = View->GetViewModeIndex();
     // TODO: ViewMode Command 추가 예정
     
     FVector HighlightColor(1.0f, 1.0f, 1.0f);
+    
+    /**
+     * === Occlusion Culling 수행 ===
+     * 
+     * BasePass 시작 전에 모든 액터들에 대해 HZB 기반 가시성 테스트 수행:
+     * 1. 액터의 바운딩 박스를 화면 공간으로 변환
+     * 2. 적절한 HZB Mip 레벨에서 깊이 비교
+     * 3. 가려진 액터는 렌더링에서 제외
+     */
+    if (GOcclusionCuller && GOcclusionCuller->IsEnabled())
+    {
+        GOcclusionCuller->PerformOcclusionCulling(View, SceneRenderer);
+    }
 
     // === 라인 배치 시작 ===
     // TODO: 라인 배치는 별도 RenderPass로 분리할 예정
@@ -144,12 +158,23 @@ bool FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandLi
         return false; // 렌더링 실패
     }
     
-    // === Frustum Culling ===
-    // 바운딩 박스가 있는 경우 정확한 frustum culling 수행, 없는 경우 액터 위치 기준 컬링
-    bool bShouldCull = false;
-    bool bFoundBoundingBox = false;
+    // === Occlusion Culling 체크 ===
+    // HZB 기반 Occlusion Culling이 활성화되어 있는 경우 우선 체크
+    if (GOcclusionCuller && GOcclusionCuller->IsEnabled())
+    {
+        if (GOcclusionCuller->IsActorOccluded(Actor, View))
+        {
+            return false; // Occlusion Culling에 의해 제외
+        }
+    }
+    
+    // === Frustum Culling 임시 비활성화 ===
+    // 렌더링 문제 해결을 위해 임시로 Frustum Culling을 비활성화
+    bool bShouldCull = false; // 항상 false로 설정
+    
     
     // 바운딩 박스 기반 컬링 체크
+    bool bFoundBoundingBox = false;
     for (USceneComponent* Component : Actor->GetComponents())
     {
         if (UAABoundingBoxComponent* AABBComp = Cast<UAABoundingBoxComponent>(Component))
@@ -183,7 +208,7 @@ bool FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandLi
         {
             bShouldCull = true;
         }
-    }
+    } 
     
     if (bShouldCull)
     {

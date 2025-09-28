@@ -30,6 +30,7 @@ public:
     //getter
     virtual ID3D11Device* GetDevice() = 0;
     virtual ID3D11DeviceContext* GetDeviceContext() = 0;
+    virtual ID3D11ShaderResourceView* GetDepthBufferSRV() = 0; // HZB를 위한 Depth Buffer SRV
 
     // create
     virtual void CreateDeviceAndSwapChain(HWND hWindow) = 0;;

@@ -216,6 +216,10 @@ void D3D11RHI::BeginFrame()
     // 백버퍼/깊이버퍼를 클리어
     ClearBackBuffer(); // 배경색
     ClearDepthBuffer(1.0f, 0); // 깊이값 초기화
+    
+    // 기본 깊이 스텐실 상태 설정
+    DeviceContext->OMSetDepthStencilState(DepthStencilStateLessEqualWrite, 0);
+    
     CreateBlendState();
     IASetPrimitiveTopology();
 
@@ -588,21 +592,29 @@ void D3D11RHI::CreateFrameBuffer()
     depthDesc.Height = swapDesc.BufferDesc.Height;
     depthDesc.MipLevels = 1;
     depthDesc.ArraySize = 1;
-    depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; // 깊이 24비트 + 스텐실 8비트
+    depthDesc.Format = DXGI_FORMAT_R24G8_TYPELESS; // SRV를 위해 TYPELESS 사용
     depthDesc.SampleDesc.Count = 1;
     depthDesc.Usage = D3D11_USAGE_DEFAULT;
-    depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE; // SRV를 위해 추가
 
     ID3D11Texture2D* depthBuffer = nullptr;
     Device->CreateTexture2D(&depthDesc, nullptr, &depthBuffer);
 
     // DepthStencilView 생성
     D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-    dsvDesc.Format = depthDesc.Format;
+    dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; // DSV는 기존 포맷 사용
     dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
     dsvDesc.Texture2D.MipSlice = 0;
 
     Device->CreateDepthStencilView(depthBuffer, &dsvDesc, &DepthStencilView);
+    
+    // HZB를 위한 Depth Buffer SRV 생성
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; // Depth 부분만 읽기
+    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Texture2D.MipLevels = 1;
+    srvDesc.Texture2D.MostDetailedMip = 0;
+    Device->CreateShaderResourceView(depthBuffer, &srvDesc, &DepthBufferSRV);
 
     depthBuffer->Release(); // 뷰만 참조 유지
 }
@@ -767,6 +779,12 @@ void D3D11RHI::ReleaseFrameBuffer()
         DepthStencilView->Release();
         DepthStencilView = nullptr;
     }
+    
+    if (DepthBufferSRV)
+    {
+        DepthBufferSRV->Release();
+        DepthBufferSRV = nullptr;
+    }
 }
 
 void D3D11RHI::ReleaseDeviceAndSwapChain()
@@ -916,11 +934,11 @@ void D3D11RHI::CreateBackBufferAndDepthStencil(UINT width, UINT height)
     depthDesc.Height = height;
     depthDesc.MipLevels = 1;
     depthDesc.ArraySize = 1;
-    depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    depthDesc.Format = DXGI_FORMAT_R24G8_TYPELESS; // SRV를 위해 TYPELESS 사용
     depthDesc.SampleDesc.Count = 1; // 멀티샘플링 끄는 경우
     depthDesc.SampleDesc.Quality = 0;
     depthDesc.Usage = D3D11_USAGE_DEFAULT;
-    depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE; // SRV를 위해 추가
 
     hr = Device->CreateTexture2D(&depthDesc, nullptr, &depthTex);
     if (FAILED(hr) || !depthTex)
@@ -930,11 +948,20 @@ void D3D11RHI::CreateBackBufferAndDepthStencil(UINT width, UINT height)
     }
 
     D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
-    dsvDesc.Format = depthDesc.Format;
+    dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; // DSV는 기존 포맷 사용
     dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
     dsvDesc.Texture2D.MipSlice = 0;
 
     hr = Device->CreateDepthStencilView(depthTex, &dsvDesc, &DepthStencilView);
+    
+    // HZB를 위한 Depth Buffer SRV 생성
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; // Depth 부분만 읽기
+    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Texture2D.MipLevels = 1;
+    srvDesc.Texture2D.MostDetailedMip = 0;
+    Device->CreateShaderResourceView(depthTex, &srvDesc, &DepthBufferSRV);
+    
     depthTex->Release();
     if (FAILED(hr) || !DepthStencilView)
     {
@@ -998,6 +1025,12 @@ void D3D11RHI::ResizeSwapChain(UINT width, UINT height)
     {
         DepthStencilView->Release();
         DepthStencilView = nullptr;
+    }
+    
+    if (DepthBufferSRV)
+    {
+        DepthBufferSRV->Release();
+        DepthBufferSRV = nullptr;
     }
     if (FrameBuffer)
     {

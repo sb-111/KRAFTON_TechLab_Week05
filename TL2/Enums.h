@@ -328,8 +328,11 @@ enum class EEngineShowFlags : uint64
     // Lighting
     SF_Lighting = 1ull << 6,      // Enable/disable lighting
     
+    // Rendering optimizations
+    SF_OcclusionCulling = 1ull << 7, // Enable/disable HZB occlusion culling
+    
     // Default enabled flags
-    SF_DefaultEnabled = SF_Primitives | SF_StaticMeshes | SF_Grid,
+    SF_DefaultEnabled = SF_Primitives | SF_StaticMeshes | SF_Grid | SF_OcclusionCulling,
     
     // All flags (for initialization/reset)
     SF_All = 0xFFFFFFFFFFFFFFFFull

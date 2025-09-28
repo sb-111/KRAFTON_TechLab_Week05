@@ -73,8 +73,8 @@ private:
     FQuat ViewRotation;
 
     float FOV = 90.0f;
-    float NearClip = 1.0f;
-    float FarClip = 10000.0f;
+    float NearClip = 0.1f;  // 카메라 컴포넌트와 일치
+    float FarClip = 4000.0f; // 카메라 컴포넌트와 일치
     float AspectRatio = 1.777f;
 
     EViewModeIndex ViewModeIndex = EViewModeIndex::VMI_Lit;
