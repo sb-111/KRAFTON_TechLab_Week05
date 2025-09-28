@@ -981,19 +981,19 @@ bool CPickingSystem::CheckActorPicking(const AActor* Actor, const FRay& Ray, flo
         {
             if (UAABoundingBoxComponent* AABBComponent = Cast<UAABoundingBoxComponent>(Component))
             {
-                // AABB 검사
+                // 🎯 AABB 선검사 (공간 컬링용) - 히트해도 바로 true 반환하지 않음
                 FBound WorldBound = AABBComponent->GetWorldBoundFromCube();
-                float distance;
-                if (WorldBound.RayIntersects(Ray.Origin, Ray.Direction, distance))
+                float aabbDistance;
+                if (!WorldBound.RayIntersects(Ray.Origin, Ray.Direction, aabbDistance))
                 {
-                    OutDistance = distance;
-                    return true;
+                    // AABB 미스하면 이 Actor는 확실히 충돌 안함
+                    return false;
                 }
-                break; // AABB 컴포넌트를 찾았으면 더 이상 찾지 않음
+                // AABB 히트했지만, 실제 메시 검사는 아래에서 계속
+                break;
             }
         }
-        // AABB 검사에서 히트되지 않으면 false 반환 (메시 검사는 하지 않음)
-        return false;
+        // AABB를 통과했으므로 실제 메시 검사 진행 (아래 코드로 계속)
     }
 
     // 액터의 모든 SceneComponent 순회

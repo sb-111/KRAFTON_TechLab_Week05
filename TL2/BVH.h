@@ -3,9 +3,55 @@
 #include "UEContainer.h"
 #include"AABoundingBoxComponent.h"
 #include "Actor.h"
+
 #include <cmath>
 
+
 struct FBound;
+class FMeshBVH;
+// 빠른 스크리닝을 위한 BoundingSphere
+struct FBoundingSphere
+{
+    FVector Center;
+    float Radius;
+
+    FBoundingSphere() : Center(FVector()), Radius(0.0f) {}
+    FBoundingSphere(const FVector& InCenter, float InRadius) : Center(InCenter), Radius(InRadius) {}
+
+    // AABB로부터 BoundingSphere 생성 (최적 크기)
+    static FBoundingSphere FromAABB(const FBound& Box)
+    {
+        FVector center = (Box.Min + Box.Max) * 0.5f;
+        FVector extent = (Box.Max - Box.Min) * 0.5f;
+        float radius = extent.Size(); // 대각선 거리의 절반
+        return FBoundingSphere(center, radius);
+    }
+
+    // Ray-Sphere 교차 검사 (매우 빠름)
+    inline bool IntersectRay(const FVector& RayOrigin, const FVector& RayDirection, float& OutDistance) const
+    {
+       const FVector oc = RayOrigin - Center;
+        float a = RayDirection.SizeSquared();
+        float b = 2.0f * FVector::Dot(oc, RayDirection);
+        float c = oc.SizeSquared() - Radius * Radius;
+
+        float discriminant = b * b - 4 * a * c;
+        if (discriminant < 0.0f) return false;
+
+        float sqrt_discriminant = sqrtf(discriminant);
+        float t1 = (-b - sqrt_discriminant) / (2.0f * a);
+        float t2 = (-b + sqrt_discriminant) / (2.0f * a);
+
+        if (t1 > 0.0f) {
+            OutDistance = t1;
+            return true;
+        } else if (t2 > 0.0f) {
+            OutDistance = t2;
+            return true;
+        }
+        return false;
+    }
+};
 
 // 최적화된 Ray-AABB 교차 검사를 위한 구조체
 struct alignas(16) FOptimizedRay
@@ -87,18 +133,84 @@ struct FBVHNode
 struct FActorBounds
 {
     FBound Bounds;
+    FBoundingSphere Sphere;    // 🚀 빠른 스크리닝용 추가
     AActor* Actor;
     FVector Center;
+    FMeshBVH* MeshBVH;         // 🚀 BLAS: Per-mesh BVH 포인터 (StaticMeshActor용)
 
-    FActorBounds() : Actor(nullptr) {}
-    FActorBounds(AActor* InActor, const FBound& InBounds)
-        : Actor(InActor), Bounds(InBounds)
+    FActorBounds() : Actor(nullptr), MeshBVH(nullptr) {}
+    FActorBounds(AActor* InActor, const FBound& InBounds, FMeshBVH* InMeshBVH = nullptr)
+        : Actor(InActor), Bounds(InBounds), MeshBVH(InMeshBVH)
     {
         Center = (InBounds.Min + InBounds.Max) * 0.5f;
+        Sphere = FBoundingSphere::FromAABB(InBounds);  // 🚀 Sphere 미리 계산
     }
 };
 
-// 고성능 BVH 구현
+// Per-Mesh BVH (BLAS - Bottom Level Acceleration Structure)
+// StaticMeshActor의 삼각형들을 위한 내부 BVH
+class FMeshBVH
+{
+public:
+    struct FTriangleBounds
+    {
+        FVector V0, V1, V2;  // 삼각형 꼭짓점
+        FBound Bounds;       // 삼각형 AABB
+        FBoundingSphere Sphere; // 삼각형 Sphere
+
+        FTriangleBounds() {}
+        FTriangleBounds(const FVector& InV0, const FVector& InV1, const FVector& InV2)
+            : V0(InV0), V1(InV1), V2(InV2)
+        {
+            // 삼각형 AABB 계산
+            Bounds.Min = FVector(
+                FMath::Min(FMath::Min(V0.X, V1.X), V2.X),
+                FMath::Min(FMath::Min(V0.Y, V1.Y), V2.Y),
+                FMath::Min(FMath::Min(V0.Z, V1.Z), V2.Z)
+            );
+            Bounds.Max = FVector(
+                FMath::Max(FMath::Max(V0.X, V1.X), V2.X),
+                FMath::Max(FMath::Max(V0.Y, V1.Y), V2.Y),
+                FMath::Max(FMath::Max(V0.Z, V1.Z), V2.Z)
+            );
+
+            // 삼각형 Sphere 계산
+            Sphere = FBoundingSphere::FromAABB(Bounds);
+        }
+    };
+
+    struct FMeshBVHNode
+    {
+        FBound BoundingBox;
+        int FirstTriangle;  // 리프: 첫 번째 삼각형 인덱스
+        int TriangleCount;  // 리프: 삼각형 개수
+        int LeftChild;      // 내부: 왼쪽 자식
+        int RightChild;     // 내부: 오른쪽 자식
+
+        FMeshBVHNode() : FirstTriangle(-1), TriangleCount(-1), LeftChild(-1), RightChild(-1) {}
+        bool IsLeaf() const { return FirstTriangle >= 0 && TriangleCount > 0; }
+    };
+
+    TArray<FMeshBVHNode> Nodes;
+    TArray<FTriangleBounds> Triangles;
+    TArray<int> TriangleIndices;
+
+    // 삼각형 배열로부터 BVH 구축
+    void BuildFromTriangles(const TArray<FVector>& Vertices, const TArray<int>& Indices);
+
+    // Ray와 교차 검사
+    bool Intersect(const FVector& RayOrigin, const FVector& RayDirection, float& OutDistance) const;
+
+private:
+    int BuildRecursive(int FirstTriangle, int TriangleCount);
+    bool IntersectNode(int NodeIndex, const FVector& RayOrigin, const FVector& RayDirection, float& InOutDistance) const;
+    bool IntersectRayTriangle(const FVector& RayOrigin, const FVector& RayDirection,
+                              const FVector& V0, const FVector& V1, const FVector& V2, float& OutT) const;
+
+    static const int MaxTrianglesPerLeaf = 4;  // 리프당 최대 삼각형 수
+};
+
+// 고성능 BVH 구현 (TLAS - Top Level Acceleration Structure)
 class FBVH
 {
 public:

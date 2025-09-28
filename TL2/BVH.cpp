@@ -7,6 +7,202 @@
 #include <algorithm>
 #include <cfloat>
 
+// ==============================
+// FMeshBVH Implementation (BLAS)
+// ==============================
+
+void FMeshBVH::BuildFromTriangles(const TArray<FVector>& Vertices, const TArray<int>& Indices)
+{
+    Triangles.Empty();
+    TriangleIndices.Empty();
+    Nodes.Empty();
+
+    if (Indices.Num() % 3 != 0) return; // 삼각형이 아님
+
+    // 삼각형 데이터 생성
+    int TriangleCount = Indices.Num() / 3;
+    Triangles.Reserve(TriangleCount);
+    TriangleIndices.Reserve(TriangleCount);
+
+    for (int i = 0; i < TriangleCount; ++i)
+    {
+        FVector V0 = Vertices[Indices[i * 3 + 0]];
+        FVector V1 = Vertices[Indices[i * 3 + 1]];
+        FVector V2 = Vertices[Indices[i * 3 + 2]];
+
+        Triangles.Add(FTriangleBounds(V0, V1, V2));
+        TriangleIndices.Add(i);
+    }
+
+    if (Triangles.Num() == 0) return;
+
+    // BVH 구축
+    Nodes.Reserve(Triangles.Num() * 2);
+    BuildRecursive(0, Triangles.Num());
+}
+
+int FMeshBVH::BuildRecursive(int FirstTriangle, int TriangleCount)
+{
+    int NodeIndex = Nodes.Num();
+    FMeshBVHNode NewNode;
+    Nodes.Add(NewNode);
+    FMeshBVHNode& Node = Nodes[NodeIndex];
+
+    // 경계 박스 계산
+    if (TriangleCount > 0)
+    {
+        Node.BoundingBox = Triangles[TriangleIndices[FirstTriangle]].Bounds;
+        for (int i = 1; i < TriangleCount; ++i)
+        {
+            int TriIndex = TriangleIndices[FirstTriangle + i];
+            const FBound& TriBounds = Triangles[TriIndex].Bounds;
+
+            Node.BoundingBox.Min.X = FMath::Min(Node.BoundingBox.Min.X, TriBounds.Min.X);
+            Node.BoundingBox.Min.Y = FMath::Min(Node.BoundingBox.Min.Y, TriBounds.Min.Y);
+            Node.BoundingBox.Min.Z = FMath::Min(Node.BoundingBox.Min.Z, TriBounds.Min.Z);
+
+            Node.BoundingBox.Max.X = FMath::Max(Node.BoundingBox.Max.X, TriBounds.Max.X);
+            Node.BoundingBox.Max.Y = FMath::Max(Node.BoundingBox.Max.Y, TriBounds.Max.Y);
+            Node.BoundingBox.Max.Z = FMath::Max(Node.BoundingBox.Max.Z, TriBounds.Max.Z);
+        }
+    }
+
+    // 리프 조건
+    if (TriangleCount <= MaxTrianglesPerLeaf)
+    {
+        Node.FirstTriangle = FirstTriangle;
+        Node.TriangleCount = TriangleCount;
+        return NodeIndex;
+    }
+
+    // 분할 (간단한 중간 분할)
+    int SplitIndex = FirstTriangle + TriangleCount / 2;
+    int LeftCount = SplitIndex - FirstTriangle;
+    int RightCount = TriangleCount - LeftCount;
+
+    if (LeftCount == 0 || RightCount == 0)
+    {
+        Node.FirstTriangle = FirstTriangle;
+        Node.TriangleCount = TriangleCount;
+        return NodeIndex;
+    }
+
+    // 자식 노드 생성
+    Node.LeftChild = BuildRecursive(FirstTriangle, LeftCount);
+    Node.RightChild = BuildRecursive(SplitIndex, RightCount);
+
+    return NodeIndex;
+}
+
+bool FMeshBVH::Intersect(const FVector& RayOrigin, const FVector& RayDirection, float& OutDistance) const
+{
+    if (Nodes.Num() == 0) return false;
+
+    OutDistance = FLT_MAX;
+    return IntersectNode(0, RayOrigin, RayDirection, OutDistance);
+}
+
+bool FMeshBVH::IntersectNode(int NodeIndex, const FVector& RayOrigin, const FVector& RayDirection, float& InOutDistance) const
+{
+    const FMeshBVHNode& Node = Nodes[NodeIndex];
+
+    // AABB 교차 검사
+    float tNear;
+    if (!Node.BoundingBox.RayIntersects(RayOrigin, RayDirection, tNear))
+        return false;
+
+    if (tNear >= InOutDistance)
+        return false;
+
+    if (Node.IsLeaf())
+    {
+        // 삼각형과 교차 검사
+        bool bHit = false;
+        float Closest = InOutDistance;
+
+        for (int i = 0; i < Node.TriangleCount; ++i)
+        {
+            int TriIndex = TriangleIndices[Node.FirstTriangle + i];
+            const FTriangleBounds& Triangle = Triangles[TriIndex];
+
+            // 간단한 삼각형-레이 교차 (Möller-Trumbore 알고리즘)
+            float t;
+            if (IntersectRayTriangle(RayOrigin, RayDirection, Triangle.V0, Triangle.V1, Triangle.V2, t))
+            {
+                if (t < Closest)
+                {
+                    Closest = t;
+                    bHit = true;
+                }
+            }
+        }
+
+        if (bHit)
+        {
+            InOutDistance = Closest;
+        }
+
+        return bHit;
+    }
+
+    // 자식 노드 순회
+    bool bHit = false;
+    if (Node.LeftChild >= 0)
+    {
+        if (IntersectNode(Node.LeftChild, RayOrigin, RayDirection, InOutDistance))
+            bHit = true;
+    }
+    if (Node.RightChild >= 0)
+    {
+        if (IntersectNode(Node.RightChild, RayOrigin, RayDirection, InOutDistance))
+            bHit = true;
+    }
+
+    return bHit;
+}
+
+// Möller-Trumbore 레이-삼각형 교차 알고리즘
+bool FMeshBVH::IntersectRayTriangle(const FVector& RayOrigin, const FVector& RayDirection,
+                                   const FVector& V0, const FVector& V1, const FVector& V2, float& OutT) const
+{
+    const float EPSILON = 1e-6f;
+
+    FVector edge1 = V1 - V0;
+    FVector edge2 = V2 - V0;
+    FVector h = FVector::Cross(RayDirection, edge2);
+    float a = FVector::Dot(edge1, h);
+
+    if (a > -EPSILON && a < EPSILON)
+        return false; // 평행
+
+    float f = 1.0f / a;
+    FVector s = RayOrigin - V0;
+    float u = f * FVector::Dot(s, h);
+
+    if (u < 0.0f || u > 1.0f)
+        return false;
+
+    FVector q = FVector::Cross(s, edge1);
+    float v = f * FVector::Dot(RayDirection, q);
+
+    if (v < 0.0f || u + v > 1.0f)
+        return false;
+
+    float t = f * FVector::Dot(edge2, q);
+
+    if (t > EPSILON)
+    {
+        OutT = t;
+        return true;
+    }
+
+    return false;
+}
+
+// ==============================
+// FBVH Implementation (TLAS)
+// ==============================
+
 
 FBVH::FBVH() : MaxDepth(0)
 {
@@ -407,17 +603,44 @@ bool FBVH::IntersectNode(int NodeIndex,
         for (int i = 0; i < Node.ActorCount; ++i)
         {
             int ActorIndex = ActorIndices[Node.FirstActor + i];
-            AActor* Actor = ActorBounds[ActorIndex].Actor;
+            const FActorBounds& ActorBound = ActorBounds[ActorIndex];
+            AActor* Actor = ActorBound.Actor;
 
-            float Dist;
-            if (IntersectActor(Actor, Ray.Origin, Ray.Direction, Dist))
+            // 🚀 1단계: BoundingSphere 빠른 선검사
+            float SphereDistance;
+            if (!ActorBound.Sphere.IntersectRay(Ray.Origin, Ray.Direction, SphereDistance))
             {
-                if (Dist < Closest)
-                {
-                    Closest = Dist;
-                    ClosestActor = Actor;
-                    bHit = true;
-                }
+                // Sphere와 교차하지 않으면 정확한 검사 스킵
+                continue;
+            }
+
+            // 이미 더 가까운 히트가 있으면 스킵
+            if (SphereDistance >= Closest)
+            {
+                continue;
+            }
+
+            // 🚀 2단계: 정확한 교차 검사
+            float Dist;
+            bool bActorHit = false;
+
+            // BLAS(Per-mesh BVH)가 있으면 사용, 없으면 기존 방식
+            if (ActorBound.MeshBVH != nullptr)
+            {
+                // 🚀 BLAS를 사용한 정확한 삼각형 교차 검사
+                bActorHit = ActorBound.MeshBVH->Intersect(Ray.Origin, Ray.Direction, Dist);
+            }
+            else
+            {
+                // 기존 방식: 전체 Actor 교차 검사
+                bActorHit = IntersectActor(Actor, Ray.Origin, Ray.Direction, Dist);
+            }
+
+            if (bActorHit && Dist < Closest)
+            {
+                Closest = Dist;
+                ClosestActor = Actor;
+                bHit = true;
             }
         }
 
