@@ -194,12 +194,18 @@ public:
     TArray<FMeshBVHNode> Nodes;
     TArray<FTriangleBounds> Triangles;
     TArray<int> TriangleIndices;
+    FMatrix WorldMatrix;      // 🚀 월드 변환 행렬 저장
+    FMatrix InverseWorldMatrix; // 🚀 역변환 행렬 (Ray → 로컬)
 
     // 삼각형 배열로부터 BVH 구축
     void BuildFromTriangles(const TArray<FVector>& Vertices, const TArray<int>& Indices);
 
-    // Ray와 교차 검사
+    // Ray와 교차 검사 (로컬 좌표 기반)
     bool Intersect(const FVector& RayOrigin, const FVector& RayDirection, float& OutDistance) const;
+
+    // 월드 Ray와 교차 검사 (변환 행렬 사용)
+    bool IntersectWorldRay(const FVector& WorldRayOrigin, const FVector& WorldRayDirection,
+                          const FMatrix& WorldMatrix, float& OutDistance) const;
 
 private:
     int BuildRecursive(int FirstTriangle, int TriangleCount);
@@ -263,6 +269,9 @@ private:
     // 액터와의 교차 검사
     bool IntersectActor(const AActor* Actor, const FVector& RayOrigin, const FVector& RayDirection,
                         float& OutDistance) const;
+
+    // BLAS 생성 헬퍼 함수
+    static FMeshBVH* CreateMeshBVH(const AActor* Actor);
 
     // 상수
     static const int MaxActorsPerLeaf = 8;  // 리프당 최대 액터 수 (마이크로 BVH용)

@@ -102,6 +102,37 @@ bool FMeshBVH::Intersect(const FVector& RayOrigin, const FVector& RayDirection, 
     return IntersectNode(0, RayOrigin, RayDirection, OutDistance);
 }
 
+// 🚀 월드 Ray를 로컬로 변환해서 교차 검사 (메모리 최적화)
+bool FMeshBVH::IntersectWorldRay(const FVector& WorldRayOrigin, const FVector& WorldRayDirection,
+                                 const FMatrix& WorldMatrix, float& OutDistance) const
+{
+    if (Nodes.Num() == 0) return false;
+
+    // Ray를 로컬 좌표계로 변환
+    FMatrix InverseMatrix = WorldMatrix.InverseAffine();
+
+    // Origin 변환 (Point - w=1.0으로 평행이동 포함)
+    FVector4 WorldOrigin4(WorldRayOrigin.X, WorldRayOrigin.Y, WorldRayOrigin.Z, 1.0f);
+    FVector4 LocalOrigin4;
+    LocalOrigin4.X = WorldOrigin4.X * InverseMatrix.M[0][0] + WorldOrigin4.Y * InverseMatrix.M[1][0] + WorldOrigin4.Z * InverseMatrix.M[2][0] + WorldOrigin4.W * InverseMatrix.M[3][0];
+    LocalOrigin4.Y = WorldOrigin4.X * InverseMatrix.M[0][1] + WorldOrigin4.Y * InverseMatrix.M[1][1] + WorldOrigin4.Z * InverseMatrix.M[2][1] + WorldOrigin4.W * InverseMatrix.M[3][1];
+    LocalOrigin4.Z = WorldOrigin4.X * InverseMatrix.M[0][2] + WorldOrigin4.Y * InverseMatrix.M[1][2] + WorldOrigin4.Z * InverseMatrix.M[2][2] + WorldOrigin4.W * InverseMatrix.M[3][2];
+    LocalOrigin4.W = WorldOrigin4.X * InverseMatrix.M[0][3] + WorldOrigin4.Y * InverseMatrix.M[1][3] + WorldOrigin4.Z * InverseMatrix.M[2][3] + WorldOrigin4.W * InverseMatrix.M[3][3];
+    FVector LocalOrigin = FVector(LocalOrigin4.X, LocalOrigin4.Y, LocalOrigin4.Z);
+
+    // Direction 변환 (Vector - w=0.0으로 평행이동 제외)
+    FVector4 WorldDirection4(WorldRayDirection.X, WorldRayDirection.Y, WorldRayDirection.Z, 0.0f);
+    FVector4 LocalDirection4;
+    LocalDirection4.X = WorldDirection4.X * InverseMatrix.M[0][0] + WorldDirection4.Y * InverseMatrix.M[1][0] + WorldDirection4.Z * InverseMatrix.M[2][0] + WorldDirection4.W * InverseMatrix.M[3][0];
+    LocalDirection4.Y = WorldDirection4.X * InverseMatrix.M[0][1] + WorldDirection4.Y * InverseMatrix.M[1][1] + WorldDirection4.Z * InverseMatrix.M[2][1] + WorldDirection4.W * InverseMatrix.M[3][1];
+    LocalDirection4.Z = WorldDirection4.X * InverseMatrix.M[0][2] + WorldDirection4.Y * InverseMatrix.M[1][2] + WorldDirection4.Z * InverseMatrix.M[2][2] + WorldDirection4.W * InverseMatrix.M[3][2];
+    FVector LocalDirection = FVector(LocalDirection4.X, LocalDirection4.Y, LocalDirection4.Z);
+    LocalDirection = LocalDirection.GetNormalized();
+
+    // 로컬 좌표에서 교차 검사
+    return Intersect(LocalOrigin, LocalDirection, OutDistance);
+}
+
 bool FMeshBVH::IntersectNode(int NodeIndex, const FVector& RayOrigin, const FVector& RayDirection, float& InOutDistance) const
 {
     const FMeshBVHNode& Node = Nodes[NodeIndex];
@@ -251,7 +282,10 @@ void FBVH::Build(const TArray<AActor*>& Actors)
 
         if (bHasBounds)
         {
-            FActorBounds AB(Actor, *ActorBounds_Local);
+            // 🚀 StaticMeshActor인 경우 BLAS 자동 생성
+            FMeshBVH* MeshBVH = CreateMeshBVH(Actor);
+
+            FActorBounds AB(Actor, *ActorBounds_Local, MeshBVH);
             ActorBounds.Add(AB);
             ActorIndices.Add(ActorBounds.Num() - 1);
         }
@@ -278,6 +312,15 @@ void FBVH::Build(const TArray<AActor*>& Actors)
 
 void FBVH::Clear()
 {
+    // 🚀 생성된 BLAS들 정리
+    for (const auto& ActorBound : ActorBounds)
+    {
+        if (ActorBound.MeshBVH)
+        {
+            delete ActorBound.MeshBVH;
+        }
+    }
+
     Nodes.Empty();
     ActorBounds.Empty();
     ActorIndices.Empty();
@@ -627,8 +670,8 @@ bool FBVH::IntersectNode(int NodeIndex,
             // BLAS(Per-mesh BVH)가 있으면 사용, 없으면 기존 방식
             if (ActorBound.MeshBVH != nullptr)
             {
-                // 🚀 BLAS를 사용한 정확한 삼각형 교차 검사
-                bActorHit = ActorBound.MeshBVH->Intersect(Ray.Origin, Ray.Direction, Dist);
+                // 🚀 메모리 최적화된 BLAS 사용 (Ray 로컬 변환)
+                bActorHit = ActorBound.MeshBVH->IntersectWorldRay(Ray.Origin, Ray.Direction, ActorBound.MeshBVH->WorldMatrix, Dist);
             }
             else
             {
@@ -710,4 +753,77 @@ bool FBVH::IntersectActor(const AActor* Actor, const FVector& RayOrigin, const F
     Ray.Direction = RayDirection;
 
     return CPickingSystem::CheckActorPicking(Actor, Ray, OutDistance);
+}
+
+// 🚀 StaticMeshActor로부터 BLAS(FMeshBVH) 생성
+FMeshBVH* FBVH::CreateMeshBVH(const AActor* Actor)
+{
+    const AStaticMeshActor* StaticMeshActor = Cast<const AStaticMeshActor>(Actor);
+    if (!StaticMeshActor) return nullptr;
+
+    // StaticMeshComponent 찾기
+    UStaticMeshComponent* StaticMeshComponent = nullptr;
+    for (auto Component : StaticMeshActor->GetComponents())
+    {
+        if (UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Component))
+        {
+            StaticMeshComponent = SMC;
+            break;
+        }
+    }
+
+    if (!StaticMeshComponent) return nullptr;
+
+    // 메시 데이터 로드
+    FStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh()->GetStaticMeshAsset(); 
+
+
+    if (!StaticMesh || StaticMesh->Vertices.Num() == 0) return nullptr;
+
+    // 🚀 메모리 최적화: 로컬 좌표만 사용, 변환 행렬 저장
+    FMatrix WorldMatrix = StaticMeshComponent->GetWorldMatrix();
+
+    // 로컬 좌표 정점 배열 생성 (변환 없음!)
+    TArray<FVector> LocalVertices;
+    TArray<int> Indices;
+
+    // 인덱스가 있는 경우
+    if (StaticMesh->Indices.Num() >= 3)
+    {
+        for (const auto& Vertex : StaticMesh->Vertices)
+        {
+            LocalVertices.Add(FVector(Vertex.pos.X, Vertex.pos.Y, Vertex.pos.Z));
+        }
+        // 인덱스 데이터 복사 (타입 변환)
+        Indices.Reserve(StaticMesh->Indices.Num());
+        for (int i = 0; i < StaticMesh->Indices.Num(); ++i)
+        {
+            Indices.Add(StaticMesh->Indices[i]);
+        }
+    }
+    // 인덱스가 없는 경우: 순차적 삼각형
+    else if (StaticMesh->Vertices.Num() >= 3)
+    {
+        for (int i = 0; i < StaticMesh->Vertices.Num(); ++i)
+        {
+            const auto& Vertex = StaticMesh->Vertices[i];
+            LocalVertices.Add(FVector(Vertex.pos.X, Vertex.pos.Y, Vertex.pos.Z));
+            Indices.Add(i);
+        }
+    }
+
+    if (LocalVertices.Num() == 0 || Indices.Num() < 3) return nullptr;
+
+    // FMeshBVH 생성 및 구축 (로컬 좌표로)
+    FMeshBVH* MeshBVH = new FMeshBVH();
+    MeshBVH->WorldMatrix = WorldMatrix;
+    MeshBVH->InverseWorldMatrix = WorldMatrix.InverseAffine();
+    MeshBVH->BuildFromTriangles(LocalVertices, Indices);
+
+  /*  char buf[256];
+    sprintf_s(buf, "[BLAS] Created MeshBVH for %s: %d triangles, %d nodes\n",
+              Cast<Actor>(StaticMeshActor)->GetName().ToString().c_str(), Indices.Num() / 3, MeshBVH->Nodes.Num());
+    UE_LOG(buf);*/
+
+    return MeshBVH;
 }
