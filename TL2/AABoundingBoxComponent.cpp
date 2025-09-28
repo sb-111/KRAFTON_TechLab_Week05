@@ -5,7 +5,7 @@
 #include"OBoundingBoxComponent.h"
 
 UAABoundingBoxComponent::UAABoundingBoxComponent()
-    : LocalMin(FVector{}), LocalMax(FVector{}), LineColor(0.0f, 0.0f, 0.0f, 1.0f) // 노란색
+    : LocalMin(FVector{}), LocalMax(FVector{}), LineColor(1.0f, 1.0f, 0.0f, 1.0f) // 노란색
 {
 }
 
@@ -46,15 +46,26 @@ void UAABoundingBoxComponent::SetMinMax(const FBound& Bound)
 
 void UAABoundingBoxComponent::Render(URHIDevice* RHI, const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix)
 {
-    if (USelectionManager::GetInstance().GetSelectedActor() == GetOwner())
-    {
-        TArray<FVector> Start;
-        TArray<FVector> End;
-        TArray<FVector4> Color;
+    // 이 메서드는 더 이상 사용하지 않음 - 새로운 render command 체제에서는 DebugPass에서 처리
+    // 호환성을 위해 유지하되 아무것도 하지 않음
+}
 
-        Bound = GetWorldBoundFromCube();
-        CreateLineData(Bound.Min, Bound.Max, Start, End, Color);
+void UAABoundingBoxComponent::GetBoundingBoxLines(TArray<FVector>& OutStart, TArray<FVector>& OutEnd, TArray<FVector4>& OutColor)
+{
+    // LocalMin/Max가 기본값인 경우 기본 바운딩 박스 설정
+    if (LocalMin.X == 0.0f && LocalMin.Y == 0.0f && LocalMin.Z == 0.0f &&
+        LocalMax.X == 0.0f && LocalMax.Y == 0.0f && LocalMax.Z == 0.0f)
+    {
+        // 기본 1x1x1 박스 설정
+        LocalMin = FVector(-0.5f, -0.5f, -0.5f);
+        LocalMax = FVector(0.5f, 0.5f, 0.5f);
     }
+    
+    // 월드 바운드 계산
+    Bound = GetWorldBoundFromCube();
+    
+    // 라인 데이터 생성
+    CreateLineData(Bound.Min, Bound.Max, OutStart, OutEnd, OutColor);
 }
 
 FBound UAABoundingBoxComponent::GetWorldBoundFromCube() const

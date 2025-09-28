@@ -73,8 +73,8 @@ void FSceneRenderer::RenderView(const FSceneView* InSceneView)
         }
     }
     
-    // 모든 Command 실행
-    CommandList->Execute();
+    // Material별 정렬을 통한 Context Switching 최소화된 실행
+    CommandList->ExecuteWithMaterialSorting();
 }
 
 void FSceneRenderer::Cleanup()

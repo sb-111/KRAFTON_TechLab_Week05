@@ -25,7 +25,10 @@ public:
 
     // 모든 Command 실행
     void Execute();
-    
+
+    // Material별 정렬 후 실행 (언리얼 엔진 스타일)
+    void ExecuteWithMaterialSorting();
+
     // Command 큐 비우기
     void Clear();
     
@@ -44,14 +47,19 @@ public:
     void SetBlendState(bool bEnableBlending);
     void UpdateConstantBuffers(const FMatrix& Model, const FMatrix& View, const FMatrix& Projection);
     void DrawIndexedPrimitive(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix);
+    void DrawIndexedPrimitiveWithColor(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix, const FVector& Color);
+    void DrawIndexedPrimitiveWithColorAndHovering(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix, const FVector& Color, bool bIsHovering);
 
 private:
     URHIDevice* RHIDevice;
     TQueue<IRHICommand*> PendingCommands;
-    
+
     // 통계 추적
     int32 ExecutedCommandCount = 0;
     int32 TotalDrawCalls = 0;
+
+    // 실행 상태 추적 (중복 실행 방지)
+    bool bIsExecuting = false;
     
     void InternalExecuteCommand(IRHICommand* Command);
 };

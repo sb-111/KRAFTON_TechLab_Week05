@@ -16,6 +16,11 @@
 #include "../../../GridActor.h"
 #include "../../../TextRenderComponent.h"
 #include "../../../AABoundingBoxComponent.h"
+#include "../../../OBoundingBoxComponent.h"
+#include "../../../GizmoComponent.h"
+#include "../../../GizmoArrowComponent.h"
+#include "../../../GizmoRotateComponent.h"
+#include "../../../GizmoScaleComponent.h"
 #include "../../../ActorComponent.h"
 #include "../../../PrimitiveComponent.h"
 
@@ -73,6 +78,9 @@ void FBasePass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     if (World->IsShowFlagEnabled(EEngineShowFlags::SF_Primitives))
     {
         const TArray<AActor*>& Actors = World->GetActors();
+        int32 CulledCount = 0;
+        int32 RenderedCount = 0;
+        
         for (AActor* Actor : Actors)
         {
             if (!Actor) continue;
@@ -82,8 +90,31 @@ void FBasePass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
             if (Cast<AStaticMeshActor>(Actor) && !World->IsShowFlagEnabled(
                 EEngineShowFlags::SF_StaticMeshes))
                 continue;
-
-            RenderActor(Actor, View, RHICmdList, ViewMatrix, ProjectionMatrix, HighlightColor);
+                
+            // RenderActor 호출 및 결과 처리
+            bool bWasRendered = RenderActor(Actor, View, RHICmdList, ViewMatrix, ProjectionMatrix, HighlightColor);
+            
+            if (bWasRendered)
+            {
+                RenderedCount++;
+            }
+            else
+            {
+                CulledCount++;
+            }
+        }
+        
+        // Frustum Culling 통계 출력 (프레임마다 출력하지 말고 주기적으로)
+        static int32 FrameCount = 0;
+        FrameCount++;
+        if (FrameCount % 120 == 0) // 2초마다 출력 (60fps 기준)
+        {
+            int32 TotalActors = Actors.Num();
+            if (TotalActors > 0)
+            {
+                UE_LOG("[BasePass] Frustum Culling Stats - Total: %d, Rendered: %d, Culled: %d (%.1f%%)\n", 
+                         TotalActors, RenderedCount, CulledCount, (float)CulledCount * 100.0f / TotalActors);
+            }
         }
     }
 
@@ -104,13 +135,59 @@ void FBasePass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     }
 }
 
-void FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandList* RHICmdList,
+bool FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandList* RHICmdList,
                             const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix,
                             const FVector& HighlightColor)
 {
     if (!Actor || !View || !RHICmdList)
     {
-        return;
+        return false; // 렌더링 실패
+    }
+    
+    // === Frustum Culling ===
+    // 바운딩 박스가 있는 경우 정확한 frustum culling 수행, 없는 경우 액터 위치 기준 컬링
+    bool bShouldCull = false;
+    bool bFoundBoundingBox = false;
+    
+    // 바운딩 박스 기반 컬링 체크
+    for (USceneComponent* Component : Actor->GetComponents())
+    {
+        if (UAABoundingBoxComponent* AABBComp = Cast<UAABoundingBoxComponent>(Component))
+        {
+            const FBound* ActorBound = AABBComp->GetFBound();
+            if (ActorBound)
+            {
+                // 기존 FFrustum::IsVisible 메서드 사용
+                FBound MutableBound = *ActorBound;
+                if (!View->GetFrustum().IsVisible(MutableBound))
+                {
+                    bShouldCull = true;
+                }
+                bFoundBoundingBox = true;
+                break; // 첫 번째 바운딩 박스만 확인
+            }
+        }
+    }
+    
+    // 바운딩 박스가 없는 경우 액터 위치 기준 컬링
+    if (!bFoundBoundingBox)
+    {
+        FVector ActorLocation = Actor->GetActorLocation();
+        // 점을 작은 AABB로 변환하여 컬링 체크
+        FBound PointBound;
+        const float Epsilon = 1.0f; // 액터는 좌표만 있으므로 약간 큰 영역으로 설정
+        PointBound.Min = ActorLocation - FVector(Epsilon, Epsilon, Epsilon);
+        PointBound.Max = ActorLocation + FVector(Epsilon, Epsilon, Epsilon);
+        
+        if (!View->GetFrustum().IsVisible(PointBound))
+        {
+            bShouldCull = true;
+        }
+    }
+    
+    if (bShouldCull)
+    {
+        return false; // Frustum 외부에 있으므로 컬링
     }
 
     UWorld* World = View->GetWorld();
@@ -131,15 +208,17 @@ void FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandLi
             if (!ActorComp->IsActive()) continue;
         }
 
-        // Text Render Component Show Flag 체크
-        if (Cast<UTextRenderComponent>(Component) && !World->IsShowFlagEnabled(
-            EEngineShowFlags::SF_BillboardText))
-            continue;
-
-        // Bounding Box Show Flag 체크  
-        if (Cast<UAABoundingBoxComponent>(Component) && !World->IsShowFlagEnabled(
-            EEngineShowFlags::SF_BoundingBoxes))
-            continue;
+        // Debug 관련 컴포넌트들은 DebugPass에서 처리
+        if (Cast<UTextRenderComponent>(Component) ||
+            Cast<UAABoundingBoxComponent>(Component) ||
+            Cast<UOBoundingBoxComponent>(Component) ||
+            Cast<UGizmoComponent>(Component) ||
+            Cast<UGizmoArrowComponent>(Component) ||
+            Cast<UGizmoRotateComponent>(Component) ||
+            Cast<UGizmoScaleComponent>(Component))
+        {
+            continue; // DebugPass에서 처리
+        }
 
         if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
         {
@@ -149,6 +228,8 @@ void FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandLi
 
     // 블렌드 스테이트 종료 (CommandList로 처리)
     RHICmdList->SetBlendState(false);
+    
+    return true; // 렌더링 성공
 }
 
 void FBasePass::RenderPrimitiveComponent(UPrimitiveComponent* Component, const FSceneView* View,

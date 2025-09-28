@@ -99,12 +99,47 @@ FBox UOBoundingBoxComponent::GetWorldOBBFromAttachParent() const
 
 void UOBoundingBoxComponent::Render(URHIDevice* RHI, const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix)
 {
-    /*if(OOBB)
-    SetupAttachment(NULL);*///OOBB시  조건문 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+    // 이 메서드는 더 이상 사용하지 않음 - 새로운 render command 체제에서는 DebugPass에서 처리
+    // 호환성을 위해 유지하되 아무것도 하지 않음
+}
 
-    // TODO: DebugPass에서 처리
-    // Renderer->RSSetState(EViewModeIndex::VMI_Wireframe);
-    // Renderer->UpdateConstantBuffer(GetWorldMatrix(), ViewMatrix, ProjectionMatrix);
-    // Renderer->PrepareShader(GetMaterial()->GetShader());
-    // Renderer->DrawIndexedPrimitiveComponent(GetMeshResource(), D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+void UOBoundingBoxComponent::GetBoundingBoxLines(TArray<FVector>& OutStart, TArray<FVector>& OutEnd, TArray<FVector4>& OutColor)
+{
+    // OBB 바운드 계산
+    FBox WorldBox = GetWorldOBBFromAttachParent();
+    if (!AttachParent) return;
+    
+    // 8개 꼭지점 정의
+    const FVector& Min = WorldBox.Min;
+    const FVector& Max = WorldBox.Max;
+    
+    const FVector v0(Min.X, Min.Y, Min.Z);
+    const FVector v1(Max.X, Min.Y, Min.Z);
+    const FVector v2(Max.X, Max.Y, Min.Z);
+    const FVector v3(Min.X, Max.Y, Min.Z);
+    const FVector v4(Min.X, Min.Y, Max.Z);
+    const FVector v5(Max.X, Min.Y, Max.Z);
+    const FVector v6(Max.X, Max.Y, Max.Z);
+    const FVector v7(Min.X, Max.Y, Max.Z);
+    
+    // 선 색상 (노란색 OBB)
+    FVector4 LineColor(1.0f, 1.0f, 0.0f, 1.0f);
+    
+    // --- 아래쪽 면 ---
+    OutStart.Add(v0); OutEnd.Add(v1); OutColor.Add(LineColor);
+    OutStart.Add(v1); OutEnd.Add(v2); OutColor.Add(LineColor);
+    OutStart.Add(v2); OutEnd.Add(v3); OutColor.Add(LineColor);
+    OutStart.Add(v3); OutEnd.Add(v0); OutColor.Add(LineColor);
+    
+    // --- 위쪽 면 ---
+    OutStart.Add(v4); OutEnd.Add(v5); OutColor.Add(LineColor);
+    OutStart.Add(v5); OutEnd.Add(v6); OutColor.Add(LineColor);
+    OutStart.Add(v6); OutEnd.Add(v7); OutColor.Add(LineColor);
+    OutStart.Add(v7); OutEnd.Add(v4); OutColor.Add(LineColor);
+    
+    // --- 옆면 기둥 ---
+    OutStart.Add(v0); OutEnd.Add(v4); OutColor.Add(LineColor);
+    OutStart.Add(v1); OutEnd.Add(v5); OutColor.Add(LineColor);
+    OutStart.Add(v2); OutEnd.Add(v6); OutColor.Add(LineColor);
+    OutStart.Add(v3); OutEnd.Add(v7); OutColor.Add(LineColor);
 }

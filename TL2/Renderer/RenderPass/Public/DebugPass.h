@@ -24,6 +24,15 @@ private:
     void EndLineBatch(const FMatrix& ModelMatrix, const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix);
     void RenderGrid(const FSceneView* View, FSceneRenderer* SceneRenderer);
     void RenderGizmos(const FSceneView* View, FSceneRenderer* SceneRenderer);
+    void RenderDebugComponents(const FSceneView* View, FSceneRenderer* SceneRenderer);
     void RenderActorLines(AActor* Actor, const FSceneView* View, FSceneRenderer* SceneRenderer);
-    void RenderLines(const TArray<FVector>& StartPoints, const TArray<FVector>& EndPoints, const TArray<FVector4>& Colors, const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix);
+    void RenderOctreeBoxes(const FSceneView* View, FSceneRenderer* SceneRenderer);
+    void RenderOctreeNodeRecursive(struct FOctreeNode* Node);
+    void AddLinesToBatch(const TArray<FVector>& StartPoints, const TArray<FVector>& EndPoints, const TArray<FVector4>& Colors);
+    void RenderAllBatchedLines(const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix);
+
+    // 라인 배치 관련 멤버 변수들
+    TArray<FVector> BatchedStartPoints;
+    TArray<FVector> BatchedEndPoints;
+    TArray<FVector4> BatchedColors;
 };

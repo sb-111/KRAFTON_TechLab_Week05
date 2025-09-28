@@ -6,6 +6,8 @@
 #include "Renderer/RenderCommand/Public/SetDepthStencilStateCommand.h"
 #include "Renderer/RenderCommand/Public/UpdateConstantBufferCommand.h"
 
+#include <vector>
+#include <algorithm>
 
 class FRHISetRenderTargetCommand;
 
@@ -28,9 +30,23 @@ void FRHICommandList::Execute()
         return;
     }
 
+    // 중복 실행 방지
+    if (bIsExecuting)
+    {
+        return;
+    }
+
+    // 빈 큐에 대한 안전 체크
+    if (PendingCommands.empty())
+    {
+        return;
+    }
+
+    bIsExecuting = true;
     ExecutedCommandCount = 0;
     TotalDrawCalls = 0;
-    
+
+    // 큐가 비어있지 않은 동안 계속 처리
     while (!PendingCommands.empty())
     {
         IRHICommand* Command = PendingCommands.front();
@@ -42,6 +58,97 @@ void FRHICommandList::Execute()
             delete Command;
         }
     }
+
+    bIsExecuting = false;
+}
+
+void FRHICommandList::ExecuteWithMaterialSorting()
+{
+    if (!RHIDevice)
+    {
+        return;
+    }
+
+    // 중복 실행 방지
+    if (bIsExecuting)
+    {
+        return;
+    }
+
+    // 빈 큐에 대한 안전 체크
+    if (PendingCommands.empty())
+    {
+        return;
+    }
+
+    bIsExecuting = true;
+    ExecutedCommandCount = 0;
+    TotalDrawCalls = 0;
+
+    // 1. Command들을 vector로 이동 (정렬을 위해)
+    std::vector<IRHICommand*> AllCommands;
+    std::vector<FRHIDrawIndexedPrimitivesCommand*> DrawCommands;
+    std::vector<IRHICommand*> OtherCommands;
+
+    while (!PendingCommands.empty())
+    {
+        IRHICommand* Command = PendingCommands.front();
+        PendingCommands.pop();
+
+        if (Command)
+        {
+            AllCommands.push_back(Command);
+
+            // DrawIndexedPrimitives Command만 별도로 분리
+            if (Command->GetCommandType() == ERHICommandType::DrawIndexedPrimitives)
+            {
+                DrawCommands.push_back(static_cast<FRHIDrawIndexedPrimitivesCommand*>(Command));
+            }
+            else
+            {
+                OtherCommands.push_back(Command);
+            }
+        }
+    }
+
+    // 2. Draw Command들을 Material ID로 정렬
+    std::sort(DrawCommands.begin(), DrawCommands.end(),
+              [](const FRHIDrawIndexedPrimitivesCommand* A, const FRHIDrawIndexedPrimitivesCommand* B)
+              {
+                  return A->GetMaterialID() < B->GetMaterialID();
+              });
+
+    // 3. 정렬된 순서로 실행 (Context Switching 최소화)
+    // 먼저 기타 Command들 실행
+    for (IRHICommand* Command : OtherCommands)
+    {
+        if (Command)
+        {
+            InternalExecuteCommand(Command);
+            delete Command;
+        }
+    }
+
+    // 4. Material별로 정렬된 Draw Command 실행
+    UMaterial* CurrentMaterial = nullptr;
+    for (FRHIDrawIndexedPrimitivesCommand* DrawCmd : DrawCommands)
+    {
+        if (DrawCmd)
+        {
+            // Material이 변경된 경우에만 상태 변경 로그 출력 (디버깅용)
+            UMaterial* NewMaterial = DrawCmd->GetMaterial();
+            if (NewMaterial != CurrentMaterial)
+            {
+                CurrentMaterial = NewMaterial;
+                // TODO: Material 변경 통계 추적
+            }
+
+            InternalExecuteCommand(DrawCmd);
+            delete DrawCmd;
+        }
+    }
+
+    bIsExecuting = false;
 }
 
 void FRHICommandList::Clear()
@@ -52,7 +159,7 @@ void FRHICommandList::Clear()
         PendingCommands.pop();
         delete Command;
     }
-    
+
     ExecutedCommandCount = 0;
     TotalDrawCalls = 0;
 }
@@ -97,6 +204,16 @@ void FRHICommandList::UpdateConstantBuffers(const FMatrix& Model, const FMatrix&
 void FRHICommandList::DrawIndexedPrimitive(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix)
 {
     EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix);
+}
+
+void FRHICommandList::DrawIndexedPrimitiveWithColor(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix, const FVector& Color)
+{
+    EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix, Color);
+}
+
+void FRHICommandList::DrawIndexedPrimitiveWithColorAndHovering(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix, const FVector& Color, bool bIsHovering)
+{
+    EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix, Color, bIsHovering);
 }
 
 void FRHICommandList::SetViewport(float X, float Y, float Width, float Height, float MinDepth, float MaxDepth)

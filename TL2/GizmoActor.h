@@ -18,7 +18,7 @@ public:
     AGizmoActor();
 
     virtual void Tick(float DeltaSeconds) override;
-    void Render( ACameraActor* Camera, FViewport* Viewport);
+    void Render(ACameraActor* Camera, FViewport* Viewport, class FRHICommandList* CommandList);
 protected:
     ~AGizmoActor() override;
 

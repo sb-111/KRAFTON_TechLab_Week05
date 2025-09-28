@@ -32,6 +32,10 @@ public:
     FBox GetWorldOBBFromAttachParent() const;
 
 	void Render(URHIDevice* RHI, const FMatrix& View, const FMatrix& Proj) override;
+    
+    // 새로운 render command 체제용 바운딩 박스 라인 데이터 반환
+    void GetBoundingBoxLines(TArray<FVector>& OutStart, TArray<FVector>& OutEnd, TArray<FVector4>& OutColor);
+    
     // Debug 렌더링용
     // void DrawDebug(ID3D11DeviceContext* DC);
 

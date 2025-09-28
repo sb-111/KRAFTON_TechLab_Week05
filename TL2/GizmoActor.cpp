@@ -9,6 +9,7 @@
 #include "UI/UIManager.h"
 #include"FViewport.h"
 #include "Picking.h"
+#include "Renderer/RenderCommand/Public/RHICommandList.h"
 
 AGizmoActor::AGizmoActor()
 {
@@ -144,9 +145,9 @@ void AGizmoActor::Tick(float DeltaSeconds)
     UpdateComponentVisibility();
 }
 
-void AGizmoActor::Render(ACameraActor* Camera, FViewport* Viewport)
-{
-    // 화면 크기에 따른 기즈모 스케일 업데이트
+void AGizmoActor::Render(ACameraActor* Camera, FViewport* Viewport, FRHICommandList* CommandList) {
+    // 기즈모 렌더링은 이제 DebugPass에서 처리됨
+    // 여기서는 화면 크기에 따른 스케일만 업데이트
     UpdateConstantScreenScale(Camera, Viewport);
 }
 

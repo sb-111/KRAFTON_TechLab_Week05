@@ -73,12 +73,6 @@ void FViewportClient::Draw(FViewport* Viewport)
         // 메인 렌더링 실행
         SceneRenderer->Render();
 
-        // Gizmo 렌더링 (기존 방식 유지, Debug Pass 등으로 도입하면 분리할 것)
-        if (World && World->GetGizmoActor())
-        {
-            World->GetGizmoActor()->Render(Camera, Viewport);
-        }
-
         // 리소스 정리
         delete SceneRenderer;
         delete SceneView;

@@ -83,15 +83,8 @@ void FSceneView::UpdateViewMatrices()
     ViewMatrix = Camera->GetViewMatrix();
     ProjectionMatrix = Camera->GetProjectionMatrix(AspectRatio, Viewport);
     ViewProjectionMatrix = ViewMatrix * ProjectionMatrix;
+    
+    // Frustum 업데이트
+    ViewFrustum.Update(ViewProjectionMatrix);
 }
 
-/**
- * @brief 주어진 월드 공간 위치가 현재 뷰의 절두체 내부에 있는지 판정하는 함수
- * @param InLocation 판정할 월드 공간 위치
- * @return 위치가 절두체 내부에 있으면 true, 아니면 false
- */
-bool FSceneView::IsLocationInFrustum(const FVector& InLocation) const
-{
-    // TODO(KHJ): Frustum Culling 판정 추가하여 클리핑 수행 필요
-    return true;
-}

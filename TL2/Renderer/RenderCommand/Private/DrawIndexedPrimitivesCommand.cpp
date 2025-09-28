@@ -3,6 +3,11 @@
 #include "LineComponent.h"
 #include "ResourceManager.h"
 #include "Shader.h"
+#include "StaticMeshComponent.h"
+#include "StaticMesh.h"
+#include "VertexData.h"
+#include "Material.h"
+#include "Enums.h"
 
 /**
  * @brief Primitive Render 명령을 실행 
@@ -15,35 +20,264 @@ void FRHIDrawIndexedPrimitivesCommand::Execute()
     }
 
     SetupShaderForComponent(Component);
-    
-    // 컬포넌트 렌더링 실행
-    Component->Render(RHIDevice, ViewMatrix, ProjMatrix);
+
+    // RenderCommand 패턴: 실제 렌더링 로직을 여기서 직접 처리
+    RenderComponent(Component);
 }
 
 void FRHIDrawIndexedPrimitivesCommand::SetupShaderForComponent(UPrimitiveComponent* InComponent)
 {
     if (!InComponent || !RHIDevice) return;
-    
-    UShader* ComponentShader;
-    
-    // 언리얼 스타일: 컴포넌트 타입에 따른 셰이더 선택
-    if (ULineComponent* LineComp = Cast<ULineComponent>(InComponent))
+
+    // Component의 Material에서 Shader 가져오기 (Material별 정렬의 이점 활용)
+    UMaterial* ComponentMaterial = InComponent->GetMaterial();
+    UShader* ComponentShader = nullptr;
+
+    if (ComponentMaterial)
     {
-        // 라인 렌더링용 셰이더 로드
-        ComponentShader = UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl", EVertexLayoutType::PositionColor);
+        ComponentShader = ComponentMaterial->GetShader();
     }
-    else
+
+    // Material에 Shader가 없는 경우 컴포넌트 타입에 따른 기본 셰이더 선택
+    if (!ComponentShader)
     {
-        // 기본 셰이더 로드
-        ComponentShader = UResourceManager::GetInstance().Load<UShader>("StaticMeshShader.hlsl", EVertexLayoutType::PositionColorTexturNormal);
+        if (ULineComponent* LineComp = Cast<ULineComponent>(InComponent))
+        {
+            // 라인 렌더링용 셰이더 로드
+            ComponentShader = UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl", EVertexLayoutType::PositionColor);
+        }
+        else
+        {
+            // 기본 셰이더 로드
+            ComponentShader = UResourceManager::GetInstance().Load<UShader>("StaticMeshShader.hlsl", EVertexLayoutType::PositionColorTexturNormal);
+
+            // Material에 Texture가 없는 경우 기본 텍스처 설정
+            if (ComponentMaterial && !ComponentMaterial->GetTexture())
+            {
+                // OBJ 파일과 함께 있는 텍스처나 기본 텍스처 로드 시도
+                if (UStaticMeshComponent* StaticMeshComp = Cast<UStaticMeshComponent>(InComponent))
+                {
+                    UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
+                    if (StaticMesh && StaticMesh->HasMaterial())
+                    {
+                        // OBJ 파일의 Material 정보에서 텍스처 로드 시도
+                        // TODO: Material 정보에서 실제 텍스처 파일 경로 가져와서 로드
+                    }
+                }
+            }
+        }
     }
-    
-    // 셰이더 바인딩
+
+    // 셰이더 바인딩 (Material별 정렬로 인해 동일 Material이 연속으로 올 확률이 높음)
     if (ComponentShader)
     {
         ID3D11DeviceContext* DeviceContext = RHIDevice->GetDeviceContext();
         DeviceContext->VSSetShader(ComponentShader->GetVertexShader(), nullptr, 0);
         DeviceContext->PSSetShader(ComponentShader->GetPixelShader(), nullptr, 0);
         DeviceContext->IASetInputLayout(ComponentShader->GetInputLayout());
+
+        // Texture 및 Sampler 바인딩 (기존 Renderer에서 누락된 부분)
+        if (ComponentMaterial)
+        {
+            UTexture* Texture = ComponentMaterial->GetTexture();
+            if (Texture && Texture->GetShaderResourceView())
+            {
+                ID3D11ShaderResourceView* SRV = Texture->GetShaderResourceView();
+                DeviceContext->PSSetShaderResources(0, 1, &SRV);
+
+                // 기존 Renderer에서 항상 설정했던 Sampler State
+                RHIDevice->PSSetDefaultSampler(0);
+            }
+        }
     }
+}
+
+void FRHIDrawIndexedPrimitivesCommand::RenderComponent(UPrimitiveComponent* InComponent)
+{
+    if (!InComponent || !RHIDevice) return;
+
+    // 상수 버퍼 업데이트 (Model, View, Projection)
+    RHIDevice->UpdateConstantBuffers(InComponent->GetWorldMatrix(), ViewMatrix, ProjMatrix);
+
+
+    // 컴포넌트 타입에 따른 렌더링 처리
+    if (UStaticMeshComponent* StaticMeshComp = Cast<UStaticMeshComponent>(InComponent))
+    {
+        // 기즈모인 경우 특별 처리
+        if (bUseOverrideColor)
+        {
+            RenderGizmoComponent(StaticMeshComp);
+        }
+        else
+        {
+            RenderStaticMeshComponent(StaticMeshComp);
+        }
+    }
+}
+
+void FRHIDrawIndexedPrimitivesCommand::RenderStaticMeshComponent(UStaticMeshComponent* StaticMeshComp)
+{
+    if (!StaticMeshComp || !RHIDevice) return;
+
+    UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
+    if (!StaticMesh)
+    {
+        return;
+    }
+
+    ID3D11DeviceContext* DeviceContext = RHIDevice->GetDeviceContext();
+
+    // 정점 및 인덱스 버퍼 설정
+    ID3D11Buffer* VertexBuffer = StaticMesh->GetVertexBuffer();
+    ID3D11Buffer* IndexBuffer = StaticMesh->GetIndexBuffer();
+
+    if (!VertexBuffer || !IndexBuffer)
+    {
+        return;
+    }
+
+    // 버퍼 바인딩
+    UINT stride = 0;
+    switch (StaticMesh->GetVertexType())
+    {
+        case EVertexLayoutType::PositionColor:
+            stride = sizeof(FVertexSimple);
+            break;
+        case EVertexLayoutType::PositionColorTexturNormal:
+            stride = sizeof(FVertexDynamic);
+            break;
+        default:
+            stride = sizeof(FVertexDynamic);
+            break;
+    }
+
+    UINT offset = 0;
+    DeviceContext->IASetVertexBuffers(0, 1, &VertexBuffer, &stride, &offset);
+    DeviceContext->IASetIndexBuffer(IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
+
+    // 기존 Renderer에서 설정했던 Render State들 복구
+    // Rasterizer State는 ViewMode에 따라 설정 (여기서는 기본값)
+    RHIDevice->RSSetState(EViewModeIndex::VMI_Lit);
+
+    // Blend State 설정 (기본: 비활성화)
+    RHIDevice->OMSetBlendState(false);
+
+    // Material Slot별로 그룹 렌더링 (기존 URenderer 방식과 동일)
+    const TArray<FGroupInfo>& GroupInfos = StaticMesh->GetMeshGroupInfo();
+    const TArray<FMaterialSlot>& MaterialSlots = StaticMeshComp->GetMaterailSlots();
+
+    if (StaticMesh->HasMaterial())
+    {
+        const uint32 NumMeshGroupInfos = static_cast<uint32>(GroupInfos.size());
+        for (uint32 i = 0; i < NumMeshGroupInfos; ++i)
+        {
+            // 기존 URenderer와 동일한 Material 처리
+            const UMaterial* const Material = UResourceManager::GetInstance().Get<UMaterial>(MaterialSlots[i].MaterialName);
+            const FObjMaterialInfo& MaterialInfo = Material->GetMaterialInfo();
+            bool bHasTexture = !(MaterialInfo.DiffuseTextureFileName.empty());
+
+            FTextureData* TextureData = nullptr;
+            if (bHasTexture)
+            {
+                FWideString WTextureFileName(MaterialInfo.DiffuseTextureFileName.begin(), MaterialInfo.DiffuseTextureFileName.end());
+                TextureData = UResourceManager::GetInstance().CreateOrGetTextureData(WTextureFileName);
+                DeviceContext->PSSetShaderResources(0, 1, &(TextureData->TextureSRV));
+            }
+
+            // Material 정보를 Pixel Shader에 전달
+            RHIDevice->UpdatePixelConstantBuffers(MaterialInfo, true, bHasTexture);
+
+            // Draw Call 실행
+            DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            DeviceContext->DrawIndexed(GroupInfos[i].IndexCount, GroupInfos[i].StartIndex, 0);
+        }
+    }
+    else
+    {
+        // Material이 없는 경우 기본 Material 사용
+        FObjMaterialInfo ObjMaterialInfo;
+        RHIDevice->UpdatePixelConstantBuffers(ObjMaterialInfo, false, false);
+
+        DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        DeviceContext->DrawIndexed(StaticMesh->GetIndexCount(), 0, 0);
+    }
+}
+
+void FRHIDrawIndexedPrimitivesCommand::RenderGizmoComponent(UStaticMeshComponent* StaticMeshComp)
+{
+    if (!StaticMeshComp || !RHIDevice) return;
+
+    UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
+    if (!StaticMesh)
+    {
+        return;
+    }
+
+    ID3D11DeviceContext* DeviceContext = RHIDevice->GetDeviceContext();
+
+    // 기즈모가 항상 앞에 나오도록 Depth Test 비활성화
+    RHIDevice->OmSetDepthStencilState(EComparisonFunc::Always);
+    
+    // 알파 블렌딩 활성화 (기즈모 반투명 효과)
+    RHIDevice->OMSetBlendState(true);
+
+    // 정점 및 인덱스 버퍼 설정
+    ID3D11Buffer* VertexBuffer = StaticMesh->GetVertexBuffer();
+    ID3D11Buffer* IndexBuffer = StaticMesh->GetIndexBuffer();
+
+    if (!VertexBuffer || !IndexBuffer)
+    {
+        return;
+    }
+
+    // 버퍼 바인딩
+    UINT stride = 0;
+    switch (StaticMesh->GetVertexType())
+    {
+        case EVertexLayoutType::PositionColor:
+            stride = sizeof(FVertexSimple);
+            break;
+        case EVertexLayoutType::PositionColorTexturNormal:
+            stride = sizeof(FVertexDynamic);
+            break;
+        default:
+            stride = sizeof(FVertexDynamic);
+            break;
+    }
+
+    UINT offset = 0;
+    DeviceContext->IASetVertexBuffers(0, 1, &VertexBuffer, &stride, &offset);
+    DeviceContext->IASetIndexBuffer(IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
+
+    // 기즈모는 Unlit 모드로 렌더링 (VMI_Unlit와 유사)
+    RHIDevice->RSSetState(EViewModeIndex::VMI_Unlit);
+
+    // 기즈모 색상을 HighLightBuffer를 통해 설정 (Primitive.hlsl의 Gizmo 로직 사용)
+    uint32 gizmoAxis = 0;
+    if (bUseOverrideColor)
+    {
+        // 오버라이드 색상에 따라 축 결정 (빨강=X=1, 초록=Y=2, 파란=Z=3)
+        if (OverrideColor.X > 0.5f && OverrideColor.Y < 0.5f && OverrideColor.Z < 0.5f)
+            gizmoAxis = 1; // Red = X axis
+        else if (OverrideColor.X < 0.5f && OverrideColor.Y > 0.5f && OverrideColor.Z < 0.5f)
+            gizmoAxis = 2; // Green = Y axis
+        else if (OverrideColor.X < 0.5f && OverrideColor.Y < 0.5f && OverrideColor.Z > 0.5f)
+            gizmoAxis = 3; // Blue = Z axis
+        else
+            gizmoAxis = 1; // 기본값은 X축
+    }
+    
+    // HighLightBuffer를 통해 기즈모 색상 설정
+    RHIDevice->UpdateHighLightConstantBuffers(
+        0,                    // Picked = 0 (하이라이트 안함)
+        FVector(1.0f, 1.0f, 1.0f), // Color (기본 하얀)
+        gizmoAxis,            // X = 축 인덱스 (1=빨강, 2=초록, 3=파란)
+        bIsHovering ? 1 : 0,  // Y = 호버링 상태에 따라 노란색 활성화
+        0,                    // Z = 0
+        1                     // Gizmo = 1 (기즈모 모드 활성화)
+    );
+
+    // 기즈모는 Material 없이 단순 렌더링
+    DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    DeviceContext->DrawIndexed(StaticMesh->GetIndexCount(), 0, 0);
 }

@@ -6,6 +6,8 @@
 #include "ResourceManager.h"
 #include "ObjManager.h"
 #include "SceneLoader.h"
+#include "VertexData.h"
+#include "RHIDevice.h"
 
 UStaticMeshComponent::UStaticMeshComponent()
 {
@@ -19,10 +21,9 @@ UStaticMeshComponent::~UStaticMeshComponent()
 
 void UStaticMeshComponent::Render(URHIDevice* RHI, const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix)
 {
-    // TODO: DebugPass 또는 기본 렌더링 패스에서 처리
-    // Renderer->UpdateConstantBuffer(GetWorldMatrix(), ViewMatrix, ProjectionMatrix);
-    // Renderer->PrepareShader(GetMaterial()->GetShader());
-    // Renderer->DrawIndexedPrimitiveComponent(GetStaticMesh(), D3D10_PRIMITIVE_TOPOLOGY_TRIANGLELIST, MaterailSlots);
+    // 이 메서드는 RenderCommand 패턴에서 호출되어서는 안 됨!
+    // DrawIndexedPrimitivesCommand에서 직접 렌더링 로직을 처리해야 함
+    printf("[StaticMeshComponent] ERROR: Render() should not be called directly in RenderCommand pattern!\n");
 }
 
 void UStaticMeshComponent::SetStaticMesh(const FString& PathFileName)

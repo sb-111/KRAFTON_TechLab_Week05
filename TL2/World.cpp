@@ -118,12 +118,16 @@ void UWorld::Initialize()
 	// 새 씬 생성
 	CreateNewScene();
 
-	InitializeMainCamera();
-	InitializeGrid();
-	InitializeGizmo();
+    InitializeMainCamera();
+    InitializeGrid();
+    InitializeGizmo();
+    
+    // 기본 옥트리 초기화 (빈 액터 리스트로)
+    TArray<AActor*> EmptyActors;
+    InitializeSceneGraph(EmptyActors);
 
-	// 액터 간 참조 설정
-	SetupActorReferences();
+    // 액터 간 참조 설정
+    SetupActorReferences();
 }
 
 void UWorld::InitializeMainCamera()

@@ -1,5 +1,6 @@
 #pragma once
 #include "SWindow.h"
+#include "Frustum.h"
 
 class FViewport;
 class ACameraActor;
@@ -57,7 +58,7 @@ public:
     float GetNearClippingPlane() const { return NearClip; }
     float GetFarClippingPlane() const { return FarClip; }
 
-    bool IsLocationInFrustum(const FVector& InLocation) const;
+    const FFrustum& GetFrustum() const { return ViewFrustum; }
 
 private:
     ACameraActor* Camera = nullptr;
@@ -79,4 +80,6 @@ private:
     EViewModeIndex ViewModeIndex = EViewModeIndex::VMI_Lit;
     FVector2D ViewportSize;
     FRect ViewRect;
+    
+    FFrustum ViewFrustum;
 };

@@ -93,6 +93,9 @@ public:
 
     // 전체 정리
     void Release();
+    
+    // 루트 노드 접근자
+    FOctreeNode* GetRoot() const { return Root; }
 
 private:
     FOctreeNode* Root = nullptr;

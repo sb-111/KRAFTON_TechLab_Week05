@@ -10,6 +10,6 @@ void FRHIUpdateHighlightBufferCommand::Execute()
     {
         return;
     }
-    
-    RHIDevice->UpdateHighLightConstantBuffers(bIsSelected ? 1 : 0, Color, 0, 0, 0, Gizmo);
+
+    RHIDevice->UpdateHighLightConstantBuffers(bIsSelected ? 1 : 0, Color, X, Y, Z, Gizmo);
 }

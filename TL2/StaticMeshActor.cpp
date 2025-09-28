@@ -13,6 +13,13 @@ AStaticMeshActor::AStaticMeshActor()
     CollisionComponent = CreateDefaultSubobject<UAABoundingBoxComponent>(FName("CollisionBox"));
     AddComponent(CollisionComponent);
 	CollisionComponent->SetupAttachment(RootComponent);
+    
+    // 바운딩 박스 초기화 (선택된 액터에서 표시되도록)
+    if (StaticMeshComponent && StaticMeshComponent->GetStaticMesh() && 
+        StaticMeshComponent->GetStaticMesh()->GetStaticMeshAsset())
+    {
+        CollisionComponent->SetFromVertices(StaticMeshComponent->GetStaticMesh()->GetStaticMeshAsset()->Vertices);
+    }
 }
 
 void AStaticMeshActor::Tick(float DeltaTime)

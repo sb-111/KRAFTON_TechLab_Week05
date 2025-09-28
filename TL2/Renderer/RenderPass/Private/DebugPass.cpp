@@ -15,6 +15,17 @@
 #include "Renderer\RenderCommand\Public\SetBlendStateCommand.h"
 #include "LineComponent.h"
 
+// Debug 컴포넌트 헤더들
+#include "../../../TextRenderComponent.h"
+#include "../../../AABoundingBoxComponent.h"
+#include "../../../OBoundingBoxComponent.h"
+#include "../../../GizmoComponent.h"
+#include "../../../GizmoArrowComponent.h"
+#include "../../../GizmoRotateComponent.h"
+#include "../../../GizmoScaleComponent.h"
+#include "../../../Octree.h"
+#include "Renderer/RenderCommand/Public/RHICommandList.h"
+
 FDebugPass::~FDebugPass()
 {
     // Debug Pass 소멸자 - 필요한 경우 리소스 정리
@@ -37,8 +48,8 @@ void FDebugPass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     UWorld* World = View->GetWorld();
     if (!World) return;
 
-    URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
-    if (!RHI) return;
+    FRHICommandList* RHICmdList = SceneRenderer->GetCommandList();
+    if (!RHICmdList) return;
 
     // 뷰 매트릭스 계산
     ACameraActor* Camera = View->GetCamera();
@@ -56,39 +67,47 @@ void FDebugPass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     // === 라인 배치 시작 ===
     BeginLineBatch();
 
-    // === 그리드 렌더링 ===
+    // === 그리드 렌더링 (라인 배치에 추가) ===
     if (World->IsShowFlagEnabled(EEngineShowFlags::SF_Grid))
     {
         RenderGrid(View, SceneRenderer);
     }
 
     // === 기즈모 렌더링 ===
-    // TODO: 기즈모는 별도 처리가 필요할 수 있음 (FViewportClient에서 별도 렌더링)
     RenderGizmos(View, SceneRenderer);
 
-    // === 라인 배치 종료 ===
+    // === Debug 컴포넌트들 렌더링 ===
+    RenderDebugComponents(View, SceneRenderer);
+    
+    // === 옥트리 박스 렌더링 ===
+    RenderOctreeBoxes(View, SceneRenderer);
+
+    // === 라인 배치 종료 (배치된 모든 라인들을 한번에 렌더링) ===
     EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
+
+    // CommandList는 SceneRenderer에서 Execute할 예정이므로 여기서는 호출하지 않음
 }
 
 void FDebugPass::BeginLineBatch()
 {
-    // TODO: RHI를 통한 라인 배치 시작
-    // URenderer의 BeginLineBatch() 로직을 RHI로 이식
-    URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
-    if (!RHI) return;
-
-    // 라인 배치 초기화 작업
+    // 라인 배치 초기화 - 이전 배치 데이터 클리어
+    BatchedStartPoints.clear();
+    BatchedEndPoints.clear();
+    BatchedColors.clear();
 }
 
 void FDebugPass::EndLineBatch(const FMatrix& ModelMatrix, const FMatrix& ViewMatrix,
                               const FMatrix& ProjectionMatrix)
 {
-    // TODO: RHI를 통한 라인 배치 종료 및 렌더링
-    // URenderer의 EndLineBatch() 로직을 RHI로 이식
+    // 배치된 라인이 없으면 종료
+    if (BatchedStartPoints.empty() || BatchedEndPoints.empty() || BatchedColors.empty())
+        return;
+
     URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
     if (!RHI) return;
 
-    // 모든 라인을 GPU로 전송하여 렌더링
+    // 배치된 모든 라인들을 한번에 렌더링
+    RenderAllBatchedLines(ViewMatrix, ProjectionMatrix);
 }
 
 void FDebugPass::RenderGrid(const FSceneView* View, FSceneRenderer* SceneRenderer)
@@ -123,90 +142,81 @@ void FDebugPass::RenderGrid(const FSceneView* View, FSceneRenderer* SceneRendere
 void FDebugPass::RenderGizmos(const FSceneView* View, FSceneRenderer* SceneRenderer)
 {
     if (!View) return;
-    
+
     UWorld* World = View->GetWorld();
     if (!World) return;
-    
+
     // 기즈모 액터 찾기
     AGizmoActor* GizmoActor = World->GetGizmoActor();
     if (!GizmoActor) return;
-    
+
     // 선택된 액터가 있을 때만 기즈모 렌더링
     if (!USelectionManager::GetInstance().HasSelection()) return;
-    
-    URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
-    if (!RHI) return;
-    
+
+    FRHICommandList* RHICmdList = SceneRenderer->GetCommandList();
+    if (!RHICmdList) return;
+
     ACameraActor* Camera = View->GetCamera();
     FViewport* Viewport = View->GetViewport();
     if (!Camera || !Viewport) return;
-    
-    // 기즈모 컴포넌트들 가져오기
+
+    // 기즈모 컴포넌트들 가져오기 - 원래 AGizmoActor::Render() 방식 참고
     TArray<USceneComponent*>* Components = GizmoActor->GetGizmoComponents();
     if (!Components) return;
-    
+
     float ViewportAspectRatio = static_cast<float>(Viewport->GetSizeX()) / static_cast<float>(Viewport->GetSizeY());
     if (Viewport->GetSizeY() == 0) ViewportAspectRatio = 1.0f;
-    
+
     FMatrix ViewMatrix = Camera->GetViewMatrix();
     FMatrix ProjectionMatrix = Camera->GetProjectionMatrix(ViewportAspectRatio, Viewport);
     EViewModeIndex ViewModeIndex = World->GetViewModeIndex();
+
+    // 기즈모 렌더링 상태 설정: 항상 앞에 보이도록
+    RHICmdList->SetDepthStencilState(EComparisonFunc::Always);
+    RHICmdList->SetBlendState(true);
     
-    // 기즈모 컴포넌트들 렌더링
+    // 기즈모 컴포넌트들 렌더링 - 직접 색상 오버라이드 사용
     for (int32 i = 0; i < Components->Num(); ++i)
     {
         USceneComponent* Component = (*Components)[i];
         if (!Component) continue;
-        
+
         // 컴포넌트 활성 상태 확인
         if (UActorComponent* ActorComp = Cast<UActorComponent>(Component))
         {
             if (!ActorComp->IsActive()) continue;
         }
-        
-        FMatrix ModelMatrix = Component->GetWorldMatrix();
-        FVector HighlightColor(1.0f, 1.0f, 1.0f);
-        
-        // RenderCommand를 통한 상수 버퍼 업데이트
-        FRHIUpdateConstantBufferCommand UpdateConstantBufferCmd(RHI, ModelMatrix, ViewMatrix, ProjectionMatrix);
-        UpdateConstantBufferCmd.Execute();
-        
-        // 기즈모 축 하이라이트 설정
-        bool bIsHighlighted = (GizmoActor->GetGizmoAxis() == i + 1);
-        FRHIUpdateHighlightBufferCommand UpdateHighlightCmd(RHI, bIsHighlighted, HighlightColor, i + 1);
-        UpdateHighlightCmd.Execute();
-        
-        // 프리미티브 컴포넌트 렌더링
+
         if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
         {
-            // 기즈모 렌더링을 위한 RHI 상태 설정 (RenderCommand 사용)
-            FRHISetViewModeCommand SetViewModeCmd(RHI, EViewModeIndex::VMI_Unlit);
-            SetViewModeCmd.Execute();
+            uint32 currentAxis = i + 1; // 1=X(Red), 2=Y(Green), 3=Z(Blue)
             
-            FRHISetDepthStencilStateCommand SetDepthCmd(RHI, EComparisonFunc::Always);
-            SetDepthCmd.Execute();
-            
-            FRHISetBlendStateCommand SetBlendCmd(RHI, true);
-            SetBlendCmd.Execute();
-            
-            // TODO: Primitive 컴포넌트를 RHI로 렌더링
-            // Primitive->RenderWithRHI(RHI, ViewMatrix, ProjectionMatrix);
-            
-            // 상태 복구 (RenderCommand 사용)
-            FRHISetBlendStateCommand RestoreBlendCmd(RHI, false);
-            RestoreBlendCmd.Execute();
-            
-            FRHISetDepthStencilStateCommand RestoreDepthCmd(RHI, EComparisonFunc::LessEqual);
-            RestoreDepthCmd.Execute();
-            
-            FRHISetViewModeCommand RestoreViewModeCmd(RHI, ViewModeIndex);
-            RestoreViewModeCmd.Execute();
+            // 축에 따른 색상 설정
+            FVector AxisColor(0.0f, 0.0f, 1.0f); // 기본: Z축 파란색
+            switch (currentAxis)
+            {
+                case 1: // X축 - 빨간색
+                    AxisColor = FVector(1.0f, 0.0f, 0.0f);
+                    break;
+                case 2: // Y축 - 초록색
+                    AxisColor = FVector(0.0f, 1.0f, 0.0f);
+                    break;
+                case 3: // Z축 - 파란색
+                    AxisColor = FVector(0.0f, 0.0f, 1.0f);
+                    break;
+            }
+
+            // 호버링 상태 확인 (하이라이트 처리를 셰이더에서 처리하도록)
+            bool bIsCurrentAxisHovering = (GizmoActor->GetGizmoAxis() == currentAxis && GizmoActor->GetbIsHovering());
+
+            // 호버링 정보와 함께 렌더링 (노란색 하이라이트는 셰이더에서 처리)
+            RHICmdList->DrawIndexedPrimitiveWithColorAndHovering(Primitive, ViewMatrix, ProjectionMatrix, AxisColor, bIsCurrentAxisHovering);
         }
     }
-    
-    // 기즈모 렌더링 종료시 상태 설정 (RenderCommand 사용)
-    FRHISetBlendStateCommand FinalBlendCmd(RHI, true); // 알파 블렌딩 유지
-    FinalBlendCmd.Execute();
+
+    // 기즈모 렌더링 완료 후 상태 복구
+    RHICmdList->SetBlendState(false);
+    RHICmdList->SetDepthStencilState(EComparisonFunc::LessEqual);
 }
 
 void FDebugPass::RenderActorLines(AActor* Actor, const FSceneView* View, FSceneRenderer* SceneRenderer)
@@ -236,71 +246,110 @@ void FDebugPass::RenderActorLines(AActor* Actor, const FSceneView* View, FSceneR
             if (!ActorComp->IsActive()) continue;
         }
         
+        // LineComponent 처리
         if (ULineComponent* LineComp = Cast<ULineComponent>(Component))
         {
             if (LineComp->HasVisibleLines())
             {
-                // TODO: 라인 데이터를 가져와서 RHI로 렌더링
-                // 현재는 GetWorldLineData()를 사용해서 라인 데이터 추출 가능
                 TArray<FVector> StartPoints, EndPoints;
                 TArray<FVector4> Colors;
                 
                 LineComp->GetWorldLineData(StartPoints, EndPoints, Colors);
-                
-                // RHI를 사용해서 라인들을 렌더링 (구 Renderer 방식)
-                RenderLines(StartPoints, EndPoints, Colors, ViewMatrix, ProjectionMatrix);
+                AddLinesToBatch(StartPoints, EndPoints, Colors);
+            }
+        }
+        
+        // AABoundingBox 처리 - 여기서 함께 처리하여 선 배치에 포함
+        UWorld* World = View->GetWorld();
+        if (World && World->IsShowFlagEnabled(EEngineShowFlags::SF_BoundingBoxes))
+        {
+            if (UAABoundingBoxComponent* AABBComp = Cast<UAABoundingBoxComponent>(Component))
+            {
+                if (USelectionManager::GetInstance().GetSelectedActor() == Actor)
+                {
+                    TArray<FVector> Start;
+                    TArray<FVector> End;
+                    TArray<FVector4> Color;
+                    
+                    AABBComp->GetBoundingBoxLines(Start, End, Color);
+                    AddLinesToBatch(Start, End, Color);
+                }
+            }
+            else if (UOBoundingBoxComponent* OBBComp = Cast<UOBoundingBoxComponent>(Component))
+            {
+                if (USelectionManager::GetInstance().GetSelectedActor() == Actor)
+                {
+                    TArray<FVector> Start;
+                    TArray<FVector> End;
+                    TArray<FVector4> Color;
+                    
+                    OBBComp->GetBoundingBoxLines(Start, End, Color);
+                    AddLinesToBatch(Start, End, Color);
+                }
             }
         }
     }
 }
 
-void FDebugPass::RenderLines(const TArray<FVector>& StartPoints, const TArray<FVector>& EndPoints, 
-                             const TArray<FVector4>& Colors, const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix)
+void FDebugPass::AddLinesToBatch(const TArray<FVector>& StartPoints, const TArray<FVector>& EndPoints, const TArray<FVector4>& Colors)
 {
     if (StartPoints.empty() || EndPoints.empty() || Colors.empty()) return;
     if (StartPoints.size() != EndPoints.size() || StartPoints.size() != Colors.size()) return;
-    
+
+    // 배치에 라인 데이터 추가
+    for (size_t i = 0; i < StartPoints.size(); ++i)
+    {
+        BatchedStartPoints.push_back(StartPoints[i]);
+        BatchedEndPoints.push_back(EndPoints[i]);
+        BatchedColors.push_back(Colors[i]);
+    }
+}
+
+void FDebugPass::RenderAllBatchedLines(const FMatrix& ViewMatrix, const FMatrix& ProjectionMatrix)
+{
+    if (BatchedStartPoints.empty() || BatchedEndPoints.empty() || BatchedColors.empty()) return;
+    if (BatchedStartPoints.size() != BatchedEndPoints.size() || BatchedStartPoints.size() != BatchedColors.size()) return;
+
     URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
     if (!RHI) return;
-    
-    
+
     // 구 Renderer Line 배치 방식을 RHI로 직접 구현
     // 1. 라인 셸이더 로드 및 바인드
     UShader* LineShader = UResourceManager::GetInstance().Load<UShader>("ShaderLine.hlsl", EVertexLayoutType::PositionColor);
-    if (!LineShader) 
+    if (!LineShader)
     {
         return;
     }
-    
+
     ID3D11DeviceContext* DeviceContext = RHI->GetDeviceContext();
     DeviceContext->VSSetShader(LineShader->GetVertexShader(), nullptr, 0);
     DeviceContext->PSSetShader(LineShader->GetPixelShader(), nullptr, 0);
     DeviceContext->IASetInputLayout(LineShader->GetInputLayout());
-    
+
     // 2. 상수 버퍼 업데이트
     RHI->UpdateConstantBuffers(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
-    
+
     // 3. 라인 데이터를 정점 버퍼로 생성
     std::vector<FVertexSimple> vertices;
     std::vector<uint32> indices;
-    
-    vertices.reserve(StartPoints.size() * 2);
-    indices.reserve(StartPoints.size() * 2);
-    
-    for (size_t i = 0; i < StartPoints.size(); ++i)
+
+    vertices.reserve(BatchedStartPoints.size() * 2);
+    indices.reserve(BatchedStartPoints.size() * 2);
+
+    for (size_t i = 0; i < BatchedStartPoints.size(); ++i)
     {
         uint32 startIndex = static_cast<uint32>(vertices.size());
-        
+
         // 시작점과 끝점을 정점으로 추가
         FVertexSimple startVertex, endVertex;
-        startVertex.Position = StartPoints[i];
-        startVertex.Color = Colors[i];
-        endVertex.Position = EndPoints[i];
-        endVertex.Color = Colors[i];
-        
+        startVertex.Position = BatchedStartPoints[i];
+        startVertex.Color = BatchedColors[i];
+        endVertex.Position = BatchedEndPoints[i];
+        endVertex.Color = BatchedColors[i];
+
         vertices.push_back(startVertex);
         vertices.push_back(endVertex);
-        
+
         // 라인 인덱스 추가
         indices.push_back(startIndex);
         indices.push_back(startIndex + 1);
@@ -362,5 +411,125 @@ void FDebugPass::RenderLines(const TArray<FVector>& StartPoints, const TArray<FV
     if (indexBuffer)
     {
         indexBuffer->Release();
+    }
+}
+
+void FDebugPass::RenderDebugComponents(const FSceneView* View, FSceneRenderer* SceneRenderer)
+{
+    if (!View || !SceneRenderer) return;
+
+    UWorld* World = View->GetWorld();
+    if (!World) return;
+
+    FRHICommandList* RHICmdList = SceneRenderer->GetCommandList();
+    if (!RHICmdList) return;
+
+    // 뷰 매트릭스 계산
+    ACameraActor* Camera = View->GetCamera();
+    FViewport* Viewport = View->GetViewport();
+    if (!Camera || !Viewport) return;
+
+    float ViewportAspectRatio = static_cast<float>(Viewport->GetSizeX()) / static_cast<float>(Viewport->GetSizeY());
+    if (Viewport->GetSizeY() == 0) ViewportAspectRatio = 1.0f;
+
+    FMatrix ViewMatrix = Camera->GetViewMatrix();
+    FMatrix ProjectionMatrix = Camera->GetProjectionMatrix(ViewportAspectRatio, Viewport);
+
+    // 모든 액터들의 Debug 컴포넌트들을 처리
+    const TArray<AActor*>& Actors = World->GetActors();
+    for (AActor* Actor : Actors)
+    {
+        if (!Actor || Actor->GetActorHiddenInGame()) continue;
+
+        for (USceneComponent* Component : Actor->GetComponents())
+        {
+            if (!Component) continue;
+
+            if (UActorComponent* ActorComp = Cast<UActorComponent>(Component))
+            {
+                if (!ActorComp->IsActive()) continue;
+            }
+
+            // Text Render Component Show Flag 체크
+            if (UTextRenderComponent* TextComp = Cast<UTextRenderComponent>(Component))
+            {
+                if (World->IsShowFlagEnabled(EEngineShowFlags::SF_BillboardText))
+                {
+                    if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(TextComp))
+                    {
+                        RHICmdList->DrawIndexedPrimitive(Primitive, ViewMatrix, ProjectionMatrix);
+                    }
+                }
+                continue;
+            }
+
+            // AABB/OBB 처리는 이제 RenderActorLines에서 함께 처리하므로 여기서는 생략
+
+            // 기즈모 컴포넌트들 (AGizmoActor 외에 개별 컴포넌트가 있을 경우)
+            if (Cast<UGizmoComponent>(Component) ||
+                Cast<UGizmoArrowComponent>(Component) ||
+                Cast<UGizmoRotateComponent>(Component) ||
+                Cast<UGizmoScaleComponent>(Component))
+            {
+                if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
+                {
+                    RHICmdList->DrawIndexedPrimitive(Primitive, ViewMatrix, ProjectionMatrix);
+                }
+            }
+        }
+    }
+}
+
+void FDebugPass::RenderOctreeBoxes(const FSceneView* View, FSceneRenderer* SceneRenderer)
+{
+    if (!View || !SceneRenderer) return;
+    
+    UWorld* World = View->GetWorld();
+    if (!World) return;
+    
+    UOctree* Octree = World->GetOctree();
+    if (!Octree) {
+        UE_LOG("[DebugPass] Octree not found\n");
+        return;
+    }
+    
+    // 옥트리 박스는 그리드 플래그와 함께 표시 (디버그 목적으로 항상 보이도록)
+    if (!World->IsShowFlagEnabled(EEngineShowFlags::SF_Grid)) {
+        UE_LOG("[DebugPass] Grid show flag disabled, octree rendering skipped\n");
+        return;
+    }
+    
+    // 옥트리 노드들의 바운딩 박스를 재귀적으로 수집
+    RenderOctreeNodeRecursive(Octree->GetRoot());
+}
+
+void FDebugPass::RenderOctreeNodeRecursive(FOctreeNode* Node)
+{
+    if (!Node) return;
+    
+    // 현재 노드의 바운딩 박스를 배치에 추가
+    if (Node->AABoundingBoxComponent)
+    {
+        // 옥트리 박스는 노란색으로 설정
+        Node->AABoundingBoxComponent->SetLineColor(FVector4(1.0f, 1.0f, 0.0f, 1.0f));
+        
+        TArray<FVector> Start;
+        TArray<FVector> End;
+        TArray<FVector4> Color;
+        
+        Node->AABoundingBoxComponent->GetBoundingBoxLines(Start, End, Color);
+        
+        // UE_LOG("[DebugPass] Adding octree node with %d lines\n", (int)Start.size());
+        
+        AddLinesToBatch(Start, End, Color);
+    }
+    
+    // 자식 노드들을 재귀적으로 처리
+    for (int i = 0; i < 8; ++i)
+    {
+        if (Node->Children[i])
+        {
+            RenderOctreeNodeRecursive(Node->Children[i]);
+        }
     }
 }

@@ -11,7 +11,8 @@ protected:
     ~UMeshComponent() override;
 
 public:
-
+    // Render override from PrimitiveComponent
+    void Render(URHIDevice* RHI, const FMatrix& View, const FMatrix& Proj) override;
 
 protected:
 
