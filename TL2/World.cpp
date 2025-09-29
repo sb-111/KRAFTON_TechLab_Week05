@@ -201,19 +201,18 @@ void UWorld::SetRenderer(URenderer* InRenderer)
 void UWorld::Render()
 {
 	Renderer->BeginFrame();
-	UIManager.Render();
 
 	// UIManager의 뷰포트 전환 상태에 따라 렌더링 변경 SWidget으로 변경해줄거임
-
-
+	UIManager.Render();
 	if (MultiViewport)
 	{
 		MultiViewport->OnRender();
 	}
 
+	// UIManager는 마지막에 렌더링
+	
 
-
-	//프레임 종료 
+	//프레임 종료
 	UIManager.EndFrame();
 	Renderer->EndFrame();
 }
@@ -352,10 +351,11 @@ void UWorld::RenderViewports(ACameraActor* Camera, FViewport* Viewport)
 
 	if (bColorPickingMode) // 토글 키로 on/off
 	{
+		ColorPicking->ResizeColorPickResources(Renderer->GetRHIDevice()->GetDevice(), (float)Viewport->GetSizeX(), (float)Viewport->GetSizeY());
 		ID3D11DeviceContext* DC = Renderer->GetRHIDevice()->GetDeviceContext();
-		ID3D11DepthStencilView* DSV = Viewport->GetDepthStencilView();
-		ID3D11RenderTargetView* MainRTV = Viewport->GetRenderTargetView();
-
+		
+		ID3D11RenderTargetView* MainRTV = Renderer->GetRHIDevice()->GetBackBufferRTV();
+		ID3D11DepthStencilView* DSV = Renderer->GetRHIDevice()->GetBackBufferDSV();
 		// 1) 컬러피킹 패스 (ColorIDTex로 렌더)
 		ColorPicking->BeginColorPickPass(DC, DSV);
 
@@ -376,8 +376,13 @@ void UWorld::RenderViewports(ACameraActor* Camera, FViewport* Viewport)
 
 		// 2) 메인 백버퍼에 ColorIDTex를 디버그로 오버레이
 		//    (이전에 바인딩된 RTV/DSV를 유지하려면 재바인딩 필요)
+		UE_LOG("World: About to call PresentColorPickingResult");
 		DC->OMSetRenderTargets(1, &MainRTV, DSV);
 		ColorPicking->PresentColorPickingResult(DC, MainRTV);
+		UE_LOG("World: PresentColorPickingResult call completed");
+
+		// 렌더링 완료 대기
+		DC->Flush();
 	}
 	else {
 		// 일반 액터들 렌더링
@@ -464,14 +469,8 @@ void UWorld::RenderViewports(ACameraActor* Camera, FViewport* Viewport)
 
 		}
 		RenderSceneGraph();
-
 		Renderer->EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
-
-
 		Renderer->UpdateHighLightConstantBuffer(false, rgb, 0, 0, 0, 0);
-
-		// ───────────── 컬러 피킹 모드 ─────────────
-
 	}
 
 }

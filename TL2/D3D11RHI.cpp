@@ -866,3 +866,8 @@ ID3D11RenderTargetView* D3D11RHI::GetBackBufferRTV() const
 {
     return RenderTargetView;
 }
+
+ID3D11DepthStencilView* D3D11RHI::GetBackBufferDSV() const
+{
+    return DepthStencilView;
+}

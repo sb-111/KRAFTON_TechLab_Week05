@@ -85,9 +85,9 @@ void UColorPicking::CreateColorPickResources(ID3D11Device* Device, UINT W, UINT 
     Device->CreateRasterizerState(&rsDesc, &GColorPick.RS);
 
     D3D11_DEPTH_STENCIL_DESC dsDesc{};
-    dsDesc.DepthEnable = FALSE;  // 컬러피킹에서는 깊이 테스트 비활성화
-    dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-    dsDesc.DepthFunc = D3D11_COMPARISON_ALWAYS;
+    dsDesc.DepthEnable = TRUE;  // 깊이 테스트 활성화 (3D 객체 올바른 렌더링)
+    dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+    dsDesc.DepthFunc = D3D11_COMPARISON_LESS;
     Device->CreateDepthStencilState(&dsDesc, &GColorPick.DSS);
 
     D3D11_BLEND_DESC blendDesc{};
@@ -98,10 +98,30 @@ void UColorPicking::CreateColorPickResources(ID3D11Device* Device, UINT W, UINT 
     // --- 디버그 셰이더(풀스크린) ---
     ID3DBlob* dbgVS = nullptr;
     ID3DBlob* dbgPS = nullptr;
-    D3DCompileFromFile(L"ColorPickDebug.hlsl", nullptr, nullptr, "mainVS", "vs_5_0", 0, 0, &dbgVS, nullptr);
-    D3DCompileFromFile(L"ColorPickDebug.hlsl", nullptr, nullptr, "mainPS", "ps_5_0", 0, 0, &dbgPS, nullptr);
+    ID3DBlob* errorBlob = nullptr;
+
+    HRESULT hr = D3DCompileFromFile(L"ColorPickDebug.hlsl", nullptr, nullptr, "mainVS", "vs_5_0", 0, 0, &dbgVS, &errorBlob);
+    if (FAILED(hr)) {
+        if (errorBlob) {
+            UE_LOG("ColorPickDebug VS compile error: %s", (char*)errorBlob->GetBufferPointer());
+            errorBlob->Release();
+        }
+        return;
+    }
+
+    hr = D3DCompileFromFile(L"ColorPickDebug.hlsl", nullptr, nullptr, "mainPS", "ps_5_0", 0, 0, &dbgPS, &errorBlob);
+    if (FAILED(hr)) {
+        if (errorBlob) {
+            UE_LOG("ColorPickDebug PS compile error: %s", (char*)errorBlob->GetBufferPointer());
+            errorBlob->Release();
+        }
+        dbgVS->Release();
+        return;
+    }
+
     Device->CreateVertexShader(dbgVS->GetBufferPointer(), dbgVS->GetBufferSize(), nullptr, &GColorPick.DebugVS);
     Device->CreatePixelShader(dbgPS->GetBufferPointer(), dbgPS->GetBufferSize(), nullptr, &GColorPick.DebugPS);
+    UE_LOG("ColorPickDebug shaders compiled successfully");
     dbgVS->Release(); dbgPS->Release();
 
     // 디버그 샘플러 (Point clamp)
@@ -138,12 +158,15 @@ void UColorPicking::DestroyColorPickResources()
 // ───────────────────────────────── Color Pick Pass ─────────────────────────────────
 void UColorPicking::BeginColorPickPass(ID3D11DeviceContext* DC, ID3D11DepthStencilView* DSV)
 {
-    // 컬러피킹은 깊이 테스트가 불필요하므로 DSV를 null로 설정
-    DC->OMSetRenderTargets(1, &GColorPick.ColorIDRTV, nullptr);
+    // 깊이 테스트를 위해 DSV 사용
+    DC->OMSetRenderTargets(1, &GColorPick.ColorIDRTV, DSV);
 
     const float clear[4] = { 0,0,0,0 };
     DC->ClearRenderTargetView(GColorPick.ColorIDRTV, clear);
-    // DSV는 사용하지 않으므로 클리어하지 않음
+    if (DSV)
+    {
+        DC->ClearDepthStencilView(DSV, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+    }
 
     DC->RSSetState(GColorPick.RS);
     DC->OMSetDepthStencilState(GColorPick.DSS, 0);
@@ -292,22 +315,68 @@ AActor* UColorPicking::PerformColorPicking(ID3D11DeviceContext* DC,
 // ───────────────────────────── Debug Present ─────────────────────────────
 void UColorPicking::PresentColorPickingResult(ID3D11DeviceContext* DC, ID3D11RenderTargetView* MainRTV)
 {
-    if (!GColorPick.ColorIDSRV || !MainRTV) return;
+    if (!MainRTV)
+    {
+        UE_LOG("PresentColorPickingResult: MainRTV is null");
+        return;
+    }
 
+    UE_LOG("PresentColorPickingResult: Starting render");
+
+    // RTV 정보 확인
+    ID3D11Resource* rtvResource = nullptr;
+    MainRTV->GetResource(&rtvResource);
+    if (rtvResource) {
+        D3D11_RESOURCE_DIMENSION dim;
+        rtvResource->GetType(&dim);
+        UE_LOG("PresentColorPickingResult: RTV resource type = %d", (int)dim);
+        rtvResource->Release();
+    }
+
+    // 현재 바인딩된 RTV 확인
+    ID3D11RenderTargetView* currentRTV = nullptr;
+    ID3D11DepthStencilView* currentDSV = nullptr;
+    DC->OMGetRenderTargets(1, &currentRTV, &currentDSV);
+    UE_LOG("PresentColorPickingResult: Current RTV = %p, Target RTV = %p", currentRTV, MainRTV);
+    if (currentRTV) currentRTV->Release();
+    if (currentDSV) currentDSV->Release();
+    float red[4] = { 1.0f, 0.0f, 0.0f, 1.0f };
+    // RTV 바인딩 강제
     DC->OMSetRenderTargets(1, &MainRTV, nullptr);
 
+    UE_LOG("PresentColorPickingResult: Setting up fullscreen triangle");
+
+    // 리소스 체크는 여기서
+    if (!GColorPick.ColorIDSRV || !GColorPick.DebugVS || !GColorPick.DebugPS)
+    {
+        UE_LOG("PresentColorPickingResult: Missing shader resources - using red clear only");
+        return;
+    }
+
+    // 메인 렌더 타겟으로 전환
+    DC->OMSetRenderTargets(1, &MainRTV, nullptr);
+
+    // 뷰포트 설정
     D3D11_VIEWPORT vp{};
     vp.Width = (float)GColorPick.Width;
     vp.Height = (float)GColorPick.Height;
-    vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
+    vp.MinDepth = 0.0f;
+    vp.MaxDepth = 1.0f;
+    vp.TopLeftX = 0;
+    vp.TopLeftY = 0;
     DC->RSSetViewports(1, &vp);
 
+    // 렌더 상태 초기화
     DC->IASetInputLayout(nullptr);
+    DC->IASetVertexBuffers(0, 0, nullptr, nullptr, nullptr);
+    DC->IASetIndexBuffer(nullptr, DXGI_FORMAT_UNKNOWN, 0);
     DC->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // 셰이더 설정
     DC->VSSetShader(GColorPick.DebugVS, nullptr, 0);
     DC->PSSetShader(GColorPick.DebugPS, nullptr, 0);
 
-    // (b0) ViewportCB
+    // 뷰포트 상수 버퍼 업데이트
     D3D11_MAPPED_SUBRESOURCE m{};
     if (SUCCEEDED(DC->Map(GColorPick.DebugViewportCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
         uint32_t* p = (uint32_t*)m.pData;
@@ -319,14 +388,21 @@ void UColorPicking::PresentColorPickingResult(ID3D11DeviceContext* DC, ID3D11Ren
     DC->VSSetConstantBuffers(0, 1, &GColorPick.DebugViewportCB);
     DC->PSSetConstantBuffers(0, 1, &GColorPick.DebugViewportCB);
 
-    // t0 + s0
+    // 텍스처와 샘플러 바인딩
     DC->PSSetShaderResources(0, 1, &GColorPick.ColorIDSRV);
     DC->PSSetSamplers(0, 1, &GColorPick.DebugPointSampler);
 
-    // 풀스크린 트라이앵글
+    // 렌더 상태 설정 (중요!)
+    DC->RSSetState(nullptr); // 기본 rasterizer state
+    DC->OMSetDepthStencilState(nullptr, 0); // 깊이 테스트 비활성화
+    DC->OMSetBlendState(nullptr, nullptr, 0xffffffff); // 기본 블렌드 상태
+
+    // 풀스크린 트라이앵글 그리기
     DC->Draw(3, 0);
 
-    // SRV 언바인딩
+    // 리소스 언바인딩
     ID3D11ShaderResourceView* nullSRV[1] = { nullptr };
     DC->PSSetShaderResources(0, 1, nullSRV);
+
+    UE_LOG("PresentColorPickingResult: Rendered fullscreen triangle with ColorID texture");
 }

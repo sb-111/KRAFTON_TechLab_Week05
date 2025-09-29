@@ -61,7 +61,7 @@ public:
 	void PSSetDefaultSampler(UINT StartSlot) override;
 
     ID3D11RenderTargetView* GetBackBufferRTV() const override;
-
+    ID3D11DepthStencilView* GetBackBufferDSV() const override;
     void CreateShader(ID3D11InputLayout** OutSimpleInputLayout, ID3D11VertexShader** OutSimpleVertexShader, ID3D11PixelShader** OutSimplePixelShader) override;
 
     void OnResize(UINT NewWidth, UINT NewHeight);
