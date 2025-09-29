@@ -73,8 +73,15 @@ void FSceneRenderer::RenderView(const FSceneView* InSceneView)
         }
     }
     
-    // Material별 정렬을 통한 Context Switching 최소화된 실행
-    CommandList->ExecuteWithMaterialSorting();
+    // 10K+ 커맨드에서는 멀티스레딩 정렬로 성능 극대화
+    if (CommandList->GetCommandCount() > 10000)
+    {
+        CommandList->ExecuteWithMultithreadedSorting();
+    }
+    else
+    {
+        CommandList->ExecuteWithMaterialSorting();
+    }
 }
 
 void FSceneRenderer::Cleanup()

@@ -66,7 +66,7 @@ void FRHICommandList::Execute()
 
 // Radix Sort 기능 구현
 void FRHICommandList::RadixSortDrawCommands(FRHIDrawIndexedPrimitivesCommand** Commands,
-                                            size_t Count)
+                                            size_t Count) const
 {
     if (Count <= 1)
     {
@@ -313,4 +313,165 @@ void FRHICommandList::ClearRenderTarget(float R, float G, float B, float A)
         // TODO: 현재 렌더 타겟을 클리어하는 로직 구현
         // RHIDevice에 ClearRenderTarget 메소드가 있다면 사용
     }
+}
+
+void FRHICommandList::InitializeWorkerThreads()
+{
+    // 워커 스레드 초기화는 필요시만 수행
+    // 현재는 std::async로 동적 생성
+}
+
+void FRHICommandList::ShutdownWorkerThreads()
+{
+    // 비동기 작업 완료 대기
+    if (SortingTask.valid())
+    {
+        SortingTask.wait();
+    }
+}
+
+void FRHICommandList::ExecuteWithMultithreadedSorting()
+{
+    if (!RHIDevice || bIsExecuting) return;
+    
+    // 빈 큐에 대한 안전 체크
+    if (PendingCommands.empty()) return;
+    
+    bIsExecuting = true;
+    ExecutedCommandCount = 0;
+    TotalDrawCalls = 0;
+    
+    // 50K+ Commands를 위한 멀티스레드 처리!
+    
+    // 1. Command 스냅샷 생성 (안전한 복사)
+    std::vector<IRHICommand*> CommandSnapshot;
+    CommandSnapshot.reserve(PendingCommands.size());
+    
+    while (!PendingCommands.empty())
+    {
+        CommandSnapshot.push_back(PendingCommands.front());
+        PendingCommands.pop();
+    }
+    
+    // 2. 백그라운드에서 정렬 시작
+    StartBackgroundSorting();
+    
+    // 3. 비동기 정렬 시작
+    if (!bIsSorting.load())
+    {
+        bIsSorting.store(true);
+        bSortingComplete.store(false);
+        
+        SortingTask = std::async(std::launch::async, [this, CommandSnapshot]() mutable {
+            BackgroundSortingTask(std::move(CommandSnapshot));
+        });
+    }
+    
+    // 4. 정렬 완료 대기 (대기 시간 최소화)
+    if (SortingTask.valid())
+    {
+        SortingTask.wait(); // 최소 대기
+    }
+    
+    // 5. 정렬된 Command 실행
+    ExecuteSortedCommandsMultithreaded();
+    
+    bIsExecuting = false;
+}
+
+void FRHICommandList::StartBackgroundSorting()
+{
+    // 비동기 정렬 시작 준비
+    bSortingComplete.store(false);
+}
+
+bool FRHICommandList::IsSortingComplete() const
+{
+    return bSortingComplete.load();
+}
+
+void FRHICommandList::BackgroundSortingTask(std::vector<IRHICommand*> CommandSnapshot) const
+{
+    try
+    {
+        // Command 분류 (대용량 처리 최적화)
+        SortedDrawCommands.clear();
+        SortedOtherCommands.clear();
+        
+        size_t commandCount = CommandSnapshot.size();
+        SortedDrawCommands.reserve(commandCount);
+        SortedOtherCommands.reserve(commandCount / 8); // DrawCommand가 대부분
+        
+        // 고속 분류 (쪐시 친화적)
+        for (IRHICommand* Command : CommandSnapshot)
+        {
+            if (!Command) continue;
+            
+            if (Command->GetCommandType() == ERHICommandType::DrawIndexedPrimitives)
+            {
+                SortedDrawCommands.push_back(static_cast<FRHIDrawIndexedPrimitivesCommand*>(Command));
+            }
+            else
+            {
+                SortedOtherCommands.push_back(Command);
+            }
+        }
+        
+        // 초고속 Radix Sort (50K+ Commands 지원!)
+        if (!SortedDrawCommands.empty())
+        {
+            RadixSortDrawCommands(SortedDrawCommands.data(), SortedDrawCommands.size());
+        }
+        
+        bSortingComplete.store(true);
+    }
+    catch (const std::exception&)
+    {
+        // 예외 처리
+        bSortingComplete.store(false);
+    }
+    
+    bIsSorting.store(false);
+    
+    // 정렬 완료 알림
+    SortingCV.notify_one();
+}
+
+void FRHICommandList::ExecuteSortedCommandsMultithreaded()
+{
+    // 기타 Command 실행 (빠른 순회)
+    for (IRHICommand* Command : SortedOtherCommands)
+    {
+        if (Command)
+        {
+            InternalExecuteCommand(Command);
+            delete Command;
+        }
+    }
+    
+    // Draw Command 실행 (Material 배치 최적화!)
+    if (!SortedDrawCommands.empty())
+    {
+        UMaterial* CurrentMaterial = nullptr;
+        
+        for (FRHIDrawIndexedPrimitivesCommand* DrawCmd : SortedDrawCommands)
+        {
+            if (!DrawCmd) continue;
+            
+            // Material 변경 추적
+            UMaterial* NewMaterial = DrawCmd->GetMaterial();
+            if (NewMaterial != CurrentMaterial)
+            {
+                CurrentMaterial = NewMaterial;
+                URenderingStatsCollector::GetInstance().IncrementMaterialChanges();
+            }
+            
+            InternalExecuteCommand(DrawCmd);
+            delete DrawCmd;
+        }
+    }
+    
+    // 버퍼 정리
+    SortedDrawCommands.clear();
+    SortedOtherCommands.clear();
 }
