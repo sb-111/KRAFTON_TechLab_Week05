@@ -209,6 +209,9 @@ void D3D11RHI::Release()
 
 void D3D11RHI::BeginFrame()
 {
+    // 렌더링 통계 수집 시작
+    URenderingStatsCollector::GetInstance().BeginFrame();
+    
     // 프레임 시작 시 수행할 작업들
     // 렌더 타겟 설정
     DeviceContext->OMSetRenderTargets(1, &RenderTargetView, DepthStencilView);
@@ -239,15 +242,6 @@ void D3D11RHI::EndFrame()
     // 현재 프레임 통계를 업데이트
     const FRenderingStats& CurrentStats = StatsCollector.GetCurrentFrameStats();
     StatsCollector.UpdateFrameStats(CurrentStats);
-    
-    // 평균 통계를 얻어서 오버레이에 업데이트
-    const FRenderingStats& AvgStats = StatsCollector.GetAverageStats();
-    UStatsOverlayD2D::Get().UpdateRenderingStats(
-        AvgStats.TotalDrawCalls,
-        AvgStats.MaterialChanges,
-        AvgStats.TextureChanges,
-        AvgStats.ShaderChanges
-    );
     
     Present();
 }

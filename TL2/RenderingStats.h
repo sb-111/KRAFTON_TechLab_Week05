@@ -17,11 +17,6 @@ struct FRenderingStats
     uint32 TranslucentPassDrawCalls = 0;
     uint32 DebugPassDrawCalls = 0;
 
-    // 성능 통계
-    float TotalRenderTime = 0.0f;      // ms (전체 프레임 시간)
-    // float BasePassTime = 0.0f;         // ms (미사용 - RenderPass 시스템 미구현)
-    // float SortTime = 0.0f;             // ms (미사용 - DrawCall 정렬 미구현)
-
     void Reset()
     {
         TotalDrawCalls = 0;
@@ -32,9 +27,6 @@ struct FRenderingStats
         DepthPrePassDrawCalls = 0;
         TranslucentPassDrawCalls = 0;
         DebugPassDrawCalls = 0;
-        TotalRenderTime = 0.0f;
-        // BasePassTime = 0.0f;
-        // SortTime = 0.0f;
     }
 };
 

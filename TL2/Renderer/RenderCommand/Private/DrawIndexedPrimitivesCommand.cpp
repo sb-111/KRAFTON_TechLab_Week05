@@ -1,4 +1,4 @@
-﻿#include "pch.h"
+#include "pch.h"
 #include "Renderer/RenderCommand/Public/DrawIndexedPrimitivesCommand.h"
 #include "LineComponent.h"
 #include "ResourceManager.h"
@@ -8,6 +8,7 @@
 #include "VertexData.h"
 #include "Material.h"
 #include "Enums.h"
+#include "RenderingStats.h"
 
 /**
  * @brief Primitive Render 명령을 실행 
@@ -71,6 +72,14 @@ void FRHIDrawIndexedPrimitivesCommand::SetupShaderForComponent(UPrimitiveCompone
     // 셰이더 바인딩 (Material별 정렬로 인해 동일 Material이 연속으로 올 확률이 높음)
     if (ComponentShader)
     {
+        // 셰이더 변경 추적
+        static UShader* LastShader = nullptr;
+        if (LastShader != ComponentShader)
+        {
+            URenderingStatsCollector::GetInstance().IncrementShaderChanges();
+            LastShader = ComponentShader;
+        }
+
         ID3D11DeviceContext* DeviceContext = RHIDevice->GetDeviceContext();
         DeviceContext->VSSetShader(ComponentShader->GetVertexShader(), nullptr, 0);
         DeviceContext->PSSetShader(ComponentShader->GetPixelShader(), nullptr, 0);
@@ -82,6 +91,14 @@ void FRHIDrawIndexedPrimitivesCommand::SetupShaderForComponent(UPrimitiveCompone
             UTexture* Texture = ComponentMaterial->GetTexture();
             if (Texture && Texture->GetShaderResourceView())
             {
+                // 텍스처 변경 추적
+                static UTexture* LastTexture = nullptr;
+                if (LastTexture != Texture)
+                {
+                    URenderingStatsCollector::GetInstance().IncrementTextureChanges();
+                    LastTexture = Texture;
+                }
+
                 ID3D11ShaderResourceView* SRV = Texture->GetShaderResourceView();
                 DeviceContext->PSSetShaderResources(0, 1, &SRV);
 
@@ -169,12 +186,16 @@ void FRHIDrawIndexedPrimitivesCommand::RenderStaticMeshComponent(UStaticMeshComp
     if (StaticMesh->HasMaterial())
     {
         const uint32 NumMeshGroupInfos = static_cast<uint32>(GroupInfos.size());
+        static const UMaterial* LastMaterial = nullptr; // Material 변경 추적
+        
         for (uint32 i = 0; i < NumMeshGroupInfos; ++i)
         {
             // 기존 URenderer와 동일한 Material 처리
             const UMaterial* const Material = UResourceManager::GetInstance().Get<UMaterial>(MaterialSlots[i].MaterialName);
             const FObjMaterialInfo& MaterialInfo = Material->GetMaterialInfo();
             bool bHasTexture = !(MaterialInfo.DiffuseTextureFileName.empty());
+            
+            // Material 변경 추적은 RHICommandList에서 처리됨 (중복 제거)
 
             FTextureData* TextureData = nullptr;
             if (bHasTexture)
@@ -190,6 +211,9 @@ void FRHIDrawIndexedPrimitivesCommand::RenderStaticMeshComponent(UStaticMeshComp
             // Draw Call 실행
             DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             DeviceContext->DrawIndexed(GroupInfos[i].IndexCount, GroupInfos[i].StartIndex, 0);
+            
+            // DrawCall 통계 추가 (Base Pass로 분류)
+            URenderingStatsCollector::GetInstance().IncrementBasePassDrawCalls();
         }
     }
     else
@@ -200,6 +224,9 @@ void FRHIDrawIndexedPrimitivesCommand::RenderStaticMeshComponent(UStaticMeshComp
 
         DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         DeviceContext->DrawIndexed(StaticMesh->GetIndexCount(), 0, 0);
+        
+        // DrawCall 통계 추가 (Base Pass로 분류)
+        URenderingStatsCollector::GetInstance().IncrementBasePassDrawCalls();
     }
 }
 
@@ -280,4 +307,7 @@ void FRHIDrawIndexedPrimitivesCommand::RenderGizmoComponent(UStaticMeshComponent
     // 기즈모는 Material 없이 단순 렌더링
     DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     DeviceContext->DrawIndexed(StaticMesh->GetIndexCount(), 0, 0);
+    
+    // DrawCall 통계 추가 (기즈모는 디버그 패스로 분류)
+    URenderingStatsCollector::GetInstance().IncrementDebugPassDrawCalls();
 }

@@ -9,6 +9,8 @@
 #include <vector>
 #include <algorithm>
 
+#include "RenderingStats.h"
+
 class FRHISetRenderTargetCommand;
 
 FRHICommandList::FRHICommandList(URHIDevice* InRHIDevice)
@@ -84,11 +86,12 @@ void FRHICommandList::ExecuteWithMaterialSorting()
     bIsExecuting = true;
     ExecutedCommandCount = 0;
     TotalDrawCalls = 0;
+    uint32 MaterialChanges = 0;
 
-    // 1. Command들을 vector로 이동 (정렬을 위해)
-    std::vector<IRHICommand*> AllCommands;
-    std::vector<FRHIDrawIndexedPrimitivesCommand*> DrawCommands;
-    std::vector<IRHICommand*> OtherCommands;
+    // Command들을 vector로 이동 (정렬을 위해)
+    TArray<IRHICommand*> AllCommands;
+    TArray<FRHIDrawIndexedPrimitivesCommand*> DrawCommands;
+    TArray<IRHICommand*> OtherCommands;
 
     while (!PendingCommands.empty())
     {
@@ -130,17 +133,17 @@ void FRHICommandList::ExecuteWithMaterialSorting()
     }
 
     // 4. Material별로 정렬된 Draw Command 실행
-    UMaterial* CurrentMaterial = nullptr;
+    UMaterial* CurrentMaterial = reinterpret_cast<UMaterial*>(-1); // 처음 설정도 카운트하기 위해 유효하지 않은 값으로 초기화
     for (FRHIDrawIndexedPrimitivesCommand* DrawCmd : DrawCommands)
     {
         if (DrawCmd)
         {
-            // Material이 변경된 경우에만 상태 변경 로그 출력 (디버깅용)
+            // Material이 변경된 경우 (처음 설정 포함)
             UMaterial* NewMaterial = DrawCmd->GetMaterial();
             if (NewMaterial != CurrentMaterial)
             {
                 CurrentMaterial = NewMaterial;
-                // TODO: Material 변경 통계 추적
+                URenderingStatsCollector::GetInstance().IncrementMaterialChanges();
             }
 
             InternalExecuteCommand(DrawCmd);

@@ -1,4 +1,4 @@
-﻿#include "pch.h"
+#include "pch.h"
 #include "StatsOverlayD2D.h"
 
 #include <d2d1_1.h>
@@ -6,6 +6,7 @@
 #include <dxgi1_2.h>
 #include "UI/UIManager.h"
 #include "MemoryManager.h"
+#include "RenderingStats.h"
 #include <psapi.h>    // GetProcessMemoryInfo 정의됨
 #pragma comment(lib, "psapi.lib")  // 링커에 추가
 #pragma comment(lib, "d2d1")
@@ -82,21 +83,6 @@ static void DrawTextBlock(
     SafeRelease(brushFill);
 }
 
-void UStatsOverlayD2D::UpdateRenderingStats(uint32 InDrawCalls, uint32 InMaterialChanges, uint32 InTextureChanges, uint32 InShaderChanges)
-{
-    // 현재 데이터 업데이트
-    CurrentDrawCalls = InDrawCalls;
-    CurrentMaterialChanges = InMaterialChanges;
-    CurrentTextureChanges = InTextureChanges;
-    CurrentShaderChanges = InShaderChanges;
-    
-    // 히스토리에 추가
-    DrawCallsHistory[StatsHistoryIndex] = InDrawCalls;
-    MaterialChangesHistory[StatsHistoryIndex] = InMaterialChanges;
-    TextureChangesHistory[StatsHistoryIndex] = InTextureChanges;
-    ShaderChangesHistory[StatsHistoryIndex] = InShaderChanges;
-    StatsHistoryIndex = (StatsHistoryIndex + 1) % STATS_HISTORY_SIZE;
-}
 
 void UStatsOverlayD2D::Draw()
 {
@@ -179,8 +165,9 @@ void UStatsOverlayD2D::Draw()
 
     d2dCtx->BeginDraw();
     const float margin = 12.0f;
-    const float panelWidth = 200.0f;
-    const float panelHeight = 48.0f;
+    const float panelWidth = 200.0f;  // 패널 너비 증가
+    const float lineHeight = 15.0f;   // 텍스트 라인 높이
+    const float padding = 8.0f;       // 패널 내부 여백
     float nextY = margin;
 
     if (bShowFPS)
@@ -192,13 +179,15 @@ void UStatsOverlayD2D::Draw()
         wchar_t buf[128];
         swprintf_s(buf, L"FPS: %.1f\nFrame time: %.2f ms", fps, ms);
 
-        D2D1_RECT_F rc = D2D1::RectF(margin, nextY, margin + panelWidth, nextY + panelHeight);
+        // FPS 패널
+        float fpsHeight = (lineHeight * 2) + (padding * 2);
+        D2D1_RECT_F rc = D2D1::RectF(margin, nextY, margin + panelWidth, nextY + fpsHeight);
         DrawTextBlock(
-            d2dCtx, dwrite, buf, rc, 16.0f,
-            D2D1::ColorF(0, 0, 0, 0.6f),
+            d2dCtx, dwrite, buf, rc, 14.0f,
+            D2D1::ColorF(0, 0, 0, 0.7f),
             D2D1::ColorF(D2D1::ColorF::Yellow));
 
-        nextY += panelHeight + 8.0f;
+        nextY += fpsHeight + 8.0f;
     }
     if (bShowMemory)
     {
@@ -223,45 +212,48 @@ void UStatsOverlayD2D::Draw()
         // 버퍼 작성
         wchar_t buf[256];
         swprintf_s(buf,
-            L"Custom Alloc: %.1f MB\nAllocs: %u\nProcess WS: %.1f MB\nProcess Private: %.1f MB\nSystem: %.1f MB / Free: %.1f MB",
-            mb, CMemoryManager::TotalAllocationCount,
-            workingSetMB, privateMB,
-            totalSysMB, availSysMB);
+            L"Custom Alloc: %.1f MB\nAllocs: %u\nProcess WS: %.1f MB",
+            mb, CMemoryManager::TotalAllocationCount, workingSetMB);
 
-        D2D1_RECT_F rc = D2D1::RectF(margin, nextY, margin + panelWidth, nextY + panelHeight * 3);
+        // 메모리 패널
+        float memoryHeight = (lineHeight * 3) + (padding * 2);
+        D2D1_RECT_F rc = D2D1::RectF(margin, nextY, margin + panelWidth, nextY + memoryHeight);
         DrawTextBlock(
-            d2dCtx, dwrite, buf, rc, 16.0f,
-            D2D1::ColorF(0, 0, 0, 0.6f),
+            d2dCtx, dwrite, buf, rc, 13.0f,  // 폰트 크기 더 줄임
+            D2D1::ColorF(0, 0, 0, 0.7f),
             D2D1::ColorF(D2D1::ColorF::LightGreen));
             
-        nextY += panelHeight + 8.0f;
+        nextY += memoryHeight + 8.0f;
     }
     
     if (bShowRenderStats)
     {
-        uint32 AvgDrawCalls = 0, AvgMaterialChanges = 0, AvgTextureChanges = 0, AvgShaderChanges = 0;
+        // RenderingStatsCollector에서 직접 통계 가져오기
+        const URenderingStatsCollector& StatsCollector = URenderingStatsCollector::GetInstance();
+        const FRenderingStats& CurrentStats = StatsCollector.GetCurrentFrameStats();
         
-        for (int i = 0; i < STATS_HISTORY_SIZE; ++i)
-        {
-            AvgDrawCalls += DrawCallsHistory[i];
-            AvgMaterialChanges += MaterialChangesHistory[i];
-            AvgTextureChanges += TextureChangesHistory[i];
-            AvgShaderChanges += ShaderChangesHistory[i];
-        }
-        AvgDrawCalls /= STATS_HISTORY_SIZE;
-        AvgMaterialChanges /= STATS_HISTORY_SIZE;
-        AvgTextureChanges /= STATS_HISTORY_SIZE;
-        AvgShaderChanges /= STATS_HISTORY_SIZE;
-        
-        wchar_t Buffer[256];
-        swprintf_s(Buffer, L"DrawCalls: %u\nMaterials: %u\nTextures: %u\nShaders: %u", 
-                  AvgDrawCalls, AvgMaterialChanges, AvgTextureChanges, AvgShaderChanges);
+        wchar_t Buffer[512];
+        swprintf_s(Buffer, 
+            L"DrawCalls: %u\n"
+            L"Material Binds: %u\n"
+            L"Textures: %u\n"
+            L"Shaders: %u\n"
+            L"Base Pass: %u\n"
+            L"Depth Pass: %u\n"
+            L"Debug Pass: %u\n",
+            CurrentStats.TotalDrawCalls, CurrentStats.TextureChanges, CurrentStats.ShaderChanges,
+            CurrentStats.BasePassDrawCalls, CurrentStats.DepthPrePassDrawCalls,
+            CurrentStats.DebugPassDrawCalls);
 
-        D2D1_RECT_F rc = D2D1::RectF(margin, nextY, margin + panelWidth, nextY + panelHeight * 1.5f);
+        // 렌더 통계 패널
+        float renderStatsHeight = (lineHeight * 9) + (padding * 2);
+        D2D1_RECT_F rc = D2D1::RectF(margin, nextY, margin + (panelWidth * 1.2f), nextY + renderStatsHeight);
         DrawTextBlock(
-            d2dCtx, dwrite, Buffer, rc, 14.0f,
-            D2D1::ColorF(0, 0, 0, 0.6f),
+            d2dCtx, dwrite, Buffer, rc, 13.0f,
+            D2D1::ColorF(0, 0, 0, 0.8f),
             D2D1::ColorF(D2D1::ColorF::Cyan));
+            
+        nextY += renderStatsHeight + 8.0f;
     }
 
     d2dCtx->EndDraw();

@@ -43,10 +43,12 @@ void URenderingStatsCollector::EndFrame()
     {
         return;
     }
-        
-    auto EndTime = std::chrono::high_resolution_clock::now();
-    auto Duration = std::chrono::duration_cast<std::chrono::microseconds>(EndTime - FrameStartTime);
-    CurrentFrameStats.TotalRenderTime = Duration.count() / 1000.0f; // ms로 변환
+
+    CurrentFrameStats.TotalDrawCalls =
+        CurrentFrameStats.BasePassDrawCalls +
+        CurrentFrameStats.DepthPrePassDrawCalls +
+        CurrentFrameStats.TranslucentPassDrawCalls +
+        CurrentFrameStats.DebugPassDrawCalls;
 }
 
 void URenderingStatsCollector::ResetStats()
@@ -83,7 +85,6 @@ void URenderingStatsCollector::CalculateAverageStats()
         AverageStats.DepthPrePassDrawCalls += Frame.DepthPrePassDrawCalls;
         AverageStats.TranslucentPassDrawCalls += Frame.TranslucentPassDrawCalls;
         AverageStats.DebugPassDrawCalls += Frame.DebugPassDrawCalls;
-        AverageStats.TotalRenderTime += Frame.TotalRenderTime;
     }
     
     // 평균 계산
@@ -96,5 +97,4 @@ void URenderingStatsCollector::CalculateAverageStats()
     AverageStats.DepthPrePassDrawCalls = static_cast<uint32>(AverageStats.DepthPrePassDrawCalls * InvCount);
     AverageStats.TranslucentPassDrawCalls = static_cast<uint32>(AverageStats.TranslucentPassDrawCalls * InvCount);
     AverageStats.DebugPassDrawCalls = static_cast<uint32>(AverageStats.DebugPassDrawCalls * InvCount);
-    AverageStats.TotalRenderTime *= InvCount;
 }

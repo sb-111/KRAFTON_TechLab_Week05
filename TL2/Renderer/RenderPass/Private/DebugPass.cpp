@@ -25,6 +25,7 @@
 #include "../../../GizmoScaleComponent.h"
 #include "../../../Octree.h"
 #include "Renderer/RenderCommand/Public/RHICommandList.h"
+#include "RenderingStats.h"
 
 FDebugPass::~FDebugPass()
 {
@@ -402,6 +403,9 @@ void FDebugPass::RenderAllBatchedLines(const FMatrix& ViewMatrix, const FMatrix&
     
     // 6. DrawCall 실행!
     DeviceContext->DrawIndexed(static_cast<UINT>(indices.size()), 0, 0);
+    
+    // DrawCall 통계 추가 (라인 렌더링은 디버그 패스로 분류)
+    URenderingStatsCollector::GetInstance().IncrementDebugPassDrawCalls();
     
     // 7. 리소스 정리
     if (vertexBuffer)
