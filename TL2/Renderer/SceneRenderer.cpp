@@ -8,7 +8,6 @@
 #include "SceneView/Public/SceneView.h"
 #include "SceneViewFamily/Public/SceneViewFamily.h"
 #include "RenderCommand/Public/RHICommandList.h"
-#include "FOcclusionCuller.h"
 
 // 전역 RHI 인스턴스
 D3D11RHI* FSceneRenderer::GlobalRHI = nullptr;
@@ -26,15 +25,6 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily& InViewFamily)
     if (GlobalRHI)
     {
         CommandList = new FRHICommandList(GlobalRHI);
-    }
-    
-    // 전역 Occlusion Culler 초기화 (한 번만 수행)
-    if (!GOcclusionCuller && GlobalRHI)
-    {
-        GOcclusionCuller = new FOcclusionCuller();
-        // 기본 해상도로 초기화 (나중에 실제 해상도로 재초기화될 예정)
-        GOcclusionCuller->Initialize(1920, 1080);
-        UE_LOG("[SceneRenderer] Global Occlusion Culler initialized\n");
     }
     
     CreateDefaultRenderPasses();

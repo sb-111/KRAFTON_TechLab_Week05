@@ -2,7 +2,6 @@
 #include "Renderer/RenderPass/Public/DepthPrePass.h"
 #include "Renderer/SceneRenderer.h"
 #include "Renderer/SceneView/Public/SceneView.h"
-#include "FOcclusionCuller.h"
 #include "World.h"
 #include "Actor.h"
 #include "PrimitiveComponent.h"
@@ -43,23 +42,6 @@ void FDepthPrePass::Execute(const FSceneView* View, FSceneRenderer* SceneRendere
         {
             RenderActorDepth(Actor, View, SceneRenderer);
         }
-    }
-    
-    // Depth Pre-Pass 완료 후 컴러 쓰기 다시 활성화
-    // TODO: Color Write 재활성화 구현 필요
-    // RHI->OMSetColorWriteEnabled(true);
-    
-    /**
-     * === HZB (Hierarchical Z-Buffer) 구축 ===
-     * 
-     * DepthPrePass 완료 후에 호출하여:
-     * 1. 현재 Depth Buffer에서 HZB Mip-Map 생성
-     * 2. 각 Mip 레벨에서 최대 깊이값 저장
-     * 3. BasePass에서 Occlusion Culling에 사용
-     */
-    if (GOcclusionCuller && GOcclusionCuller->IsEnabled())
-    {
-        GOcclusionCuller->OnDepthPrePassCompleted(View, SceneRenderer);
     }
 }
 

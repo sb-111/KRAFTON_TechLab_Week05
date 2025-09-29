@@ -65,26 +65,44 @@ void FDebugPass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     FMatrix ViewMatrix = Camera->GetViewMatrix();
     FMatrix ProjectionMatrix = Camera->GetProjectionMatrix(ViewportAspectRatio, Viewport);
 
-    // === 라인 배치 시작 ===
-    BeginLineBatch();
-
-    // === 그리드 렌더링 (라인 배치에 추가) ===
-    if (World->IsShowFlagEnabled(EEngineShowFlags::SF_Grid))
+    // ShowFlag 체크로 불필요한 처리 방지
+    bool bNeedsLineRendering = World->IsShowFlagEnabled(EEngineShowFlags::SF_Grid) ||
+                              World->IsShowFlagEnabled(EEngineShowFlags::SF_BoundingBoxes) ||
+                              USelectionManager::GetInstance().HasSelection();
+    
+    bool bNeedsDebugComponents = World->IsShowFlagEnabled(EEngineShowFlags::SF_BillboardText);
+    
+    if (!bNeedsLineRendering && !bNeedsDebugComponents)
     {
-        RenderGrid(View, SceneRenderer);
+        return; // 디버그 렌더링이 필요없으면 전체 스킵
+    }
+
+    // === 라인 배치 시작 ===
+    if (bNeedsLineRendering)
+    {
+        BeginLineBatch();
+
+        // === 그리드 렌더링 (라인 배치에 추가) ===
+        if (World->IsShowFlagEnabled(EEngineShowFlags::SF_Grid))
+        {
+            RenderGrid(View, SceneRenderer);
+        }
+
+        // === 라인 배치 종료 (배치된 모든 라인들을 한번에 렌더링) ===
+        EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
     }
 
     // === 기즈모 렌더링 ===
-    RenderGizmos(View, SceneRenderer);
+    if (USelectionManager::GetInstance().HasSelection())
+    {
+        RenderGizmos(View, SceneRenderer);
+    }
 
     // === Debug 컴포넌트들 렌더링 ===
-    RenderDebugComponents(View, SceneRenderer);
-    
-    // === 옥트리 박스 렌더링 ===
-    // RenderOctreeBoxes(View, SceneRenderer);
-
-    // === 라인 배치 종료 (배치된 모든 라인들을 한번에 렌더링) ===
-    EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
+    if (bNeedsDebugComponents)
+    {
+        RenderDebugComponents(View, SceneRenderer);
+    }
 
     // CommandList는 SceneRenderer에서 Execute할 예정이므로 여기서는 호출하지 않음
 }
@@ -224,19 +242,6 @@ void FDebugPass::RenderActorLines(AActor* Actor, const FSceneView* View, FSceneR
 {
     if (!Actor || !View || !SceneRenderer) return;
     
-    URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
-    if (!RHI) return;
-    
-    ACameraActor* Camera = View->GetCamera();
-    FViewport* Viewport = View->GetViewport();
-    if (!Camera || !Viewport) return;
-    
-    float ViewportAspectRatio = static_cast<float>(Viewport->GetSizeX()) / static_cast<float>(Viewport->GetSizeY());
-    if (Viewport->GetSizeY() == 0) ViewportAspectRatio = 1.0f;
-    
-    FMatrix ViewMatrix = Camera->GetViewMatrix();
-    FMatrix ProjectionMatrix = Camera->GetProjectionMatrix(ViewportAspectRatio, Viewport);
-    
     // 액터의 LineComponent들을 찾아서 렌더링
     for (USceneComponent* Component : Actor->GetComponents())
     {
@@ -313,6 +318,9 @@ void FDebugPass::RenderAllBatchedLines(const FMatrix& ViewMatrix, const FMatrix&
 
     URHIDevice* RHI = FSceneRenderer::GetGlobalRHI();
     if (!RHI) return;
+    
+    // 너무 적은 라인은 렌더링 스킵 (성능 최적화)
+    if (BatchedStartPoints.size() < 2) return;
 
     // 구 Renderer Line 배치 방식을 RHI로 직접 구현
     // 1. 라인 셸이더 로드 및 바인드

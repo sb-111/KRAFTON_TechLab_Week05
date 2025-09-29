@@ -10,7 +10,6 @@
 #include "../../../World.h"
 #include "../../../RHIDevice.h"
 #include "../../../SelectionManager.h"
-#include "../../../FOcclusionCuller.h"
 
 // Cast<> 템플릿을 위한 필요한 클래스 헤더들
 #include "../../../StaticMeshActor.h"
@@ -70,19 +69,6 @@ void FBasePass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     // TODO: ViewMode Command 추가 예정
     
     FVector HighlightColor(1.0f, 1.0f, 1.0f);
-    
-    /**
-     * === Occlusion Culling 수행 ===
-     * 
-     * BasePass 시작 전에 모든 액터들에 대해 HZB 기반 가시성 테스트 수행:
-     * 1. 액터의 바운딩 박스를 화면 공간으로 변환
-     * 2. 적절한 HZB Mip 레벨에서 깊이 비교
-     * 3. 가려진 액터는 렌더링에서 제외
-     */
-    if (GOcclusionCuller && GOcclusionCuller->IsEnabled())
-    {
-        GOcclusionCuller->PerformOcclusionCulling(View, SceneRenderer);
-    }
 
     // === 라인 배치 시작 ===
     // TODO: 라인 배치는 별도 RenderPass로 분리할 예정
@@ -156,16 +142,6 @@ bool FBasePass::RenderActor(AActor* Actor, const FSceneView* View, FRHICommandLi
     if (!Actor || !View || !RHICmdList)
     {
         return false; // 렌더링 실패
-    }
-    
-    // === Occlusion Culling 체크 ===
-    // HZB 기반 Occlusion Culling이 활성화되어 있는 경우 우선 체크
-    if (GOcclusionCuller && GOcclusionCuller->IsEnabled())
-    {
-        if (GOcclusionCuller->IsActorOccluded(Actor, View))
-        {
-            return false; // Occlusion Culling에 의해 제외
-        }
     }
     
     // === Frustum Culling 임시 비활성화 ===

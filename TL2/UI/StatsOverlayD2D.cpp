@@ -236,12 +236,14 @@ void UStatsOverlayD2D::Draw()
         swprintf_s(Buffer, 
             L"DrawCalls: %u\n"
             L"Material Binds: %u\n"
-            L"Textures: %u\n"
+            // L"Textures: %u\n"
             L"Shaders: %u\n"
             L"Base Pass: %u\n"
             L"Depth Pass: %u\n"
             L"Debug Pass: %u\n",
-            CurrentStats.TotalDrawCalls, CurrentStats.TextureChanges, CurrentStats.ShaderChanges,
+            CurrentStats.TotalDrawCalls, CurrentStats.MaterialChanges,
+            // CurrentStats.TextureChanges,
+            CurrentStats.ShaderChanges,
             CurrentStats.BasePassDrawCalls, CurrentStats.DepthPrePassDrawCalls,
             CurrentStats.DebugPassDrawCalls);
 
