@@ -112,6 +112,12 @@
     <Filter Include="소스 파일\Algorithm">
       <UniqueIdentifier>{bfcb552f-1833-4310-b4dc-832e9c533166}</UniqueIdentifier>
     </Filter>
+    <Filter Include="소스 파일\Picking">
+      <UniqueIdentifier>{a6a3e41c-59d3-48de-9f31-a2d16f293032}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="소스 파일\NewFilter1">
+      <UniqueIdentifier>{71c7ed09-34b3-4e5b-825d-04a3b24074c7}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp">
@@ -160,9 +166,6 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="CameraActor.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
-    <ClCompile Include="Picking.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="StaticMeshActor.cpp">
@@ -390,6 +393,21 @@
     <ClCompile Include="Frustum.cpp">
       <Filter>소스 파일\Bounding</Filter>
     </ClCompile>
+    <ClCompile Include="BVH.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="RenderingStats.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="Picking.cpp">
+      <Filter>소스 파일\Picking</Filter>
+    </ClCompile>
+    <ClCompile Include="PickingTimer.cpp">
+      <Filter>소스 파일\Picking</Filter>
+    </ClCompile>
+    <ClCompile Include="ColorPicking.cpp">
+      <Filter>소스 파일\Picking</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Primitive.hlsl">
@@ -405,6 +423,9 @@
       <Filter>Shaders</Filter>
     </FxCompile>
     <FxCompile Include="StaticMeshPS.hlsl">
+      <Filter>Shaders</Filter>
+    </FxCompile>
+    <FxCompile Include="ColorPickingShader.hlsl">
       <Filter>Shaders</Filter>
     </FxCompile>
   </ItemGroup>
@@ -467,9 +488,6 @@
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="CameraActor.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="Picking.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="StaticMeshActor.h">
@@ -714,6 +732,18 @@
     </ClInclude>
     <ClInclude Include="Frustum.h">
       <Filter>헤더 파일\Bounding</Filter>
+    </ClInclude>
+    <ClInclude Include="BVH.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="RenderingStats.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="ColorPicking.h">
+      <Filter>소스 파일\Picking</Filter>
+    </ClInclude>
+    <ClInclude Include="Picking.h">
+      <Filter>소스 파일\Picking</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

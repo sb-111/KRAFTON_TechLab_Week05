@@ -161,6 +161,7 @@
     <ClCompile Include="AllClassesRegistration.cpp" />
     <ClCompile Include="AABoundingBoxComponent.cpp" />
     <ClCompile Include="BVH.cpp" />
+    <ClCompile Include="ColorPicking.cpp" />
     <ClCompile Include="Frustum.cpp" />
     <ClCompile Include="FViewportClient.cpp" />
     <ClCompile Include="MenuBarWidget.cpp" />
@@ -292,6 +293,9 @@
     <ClCompile Include="UI\StatsOverlayD2D.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <FxCompile Include="ColorPickingShader.hlsl">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+    </FxCompile>
     <FxCompile Include="Primitive.hlsl">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
@@ -331,6 +335,7 @@
     <ClInclude Include="AABoundingBoxComponent.h" />
     <ClInclude Include="Archive.h" />
     <ClInclude Include="BVH.h" />
+    <ClInclude Include="ColorPicking.h" />
     <ClInclude Include="Frustum.h" />
     <ClInclude Include="FViewportClient.h" />
     <ClInclude Include="MenuBarWidget.h" />
