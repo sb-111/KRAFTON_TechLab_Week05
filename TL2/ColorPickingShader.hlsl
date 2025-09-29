@@ -1,44 +1,48 @@
-cbuffer ModelBuffer : register(b0)
+// 정점 포맷: POSITION/NORMAL/COLOR/TEXCOORD (레이아웃만 맞추면 됨)
+cbuffer ModelCB : register(b0)
 {
-    row_major float4x4 WorldMatrix;
-}
+    float4x4 Model;
+};
 
-cbuffer ViewProjBuffer : register(b1)
+cbuffer ViewProjCB : register(b1)
 {
-    row_major float4x4 ViewMatrix;
-    row_major float4x4 ProjectionMatrix;
-}
+    float4x4 View;
+    float4x4 Proj;
+};
 
-cbuffer ObjectUUIDBuffer : register(b2)
+// 액터 UUID
+cbuffer PerObjectCB : register(b2)
 {
     uint ObjectUUID;
-    uint3 Padding;
-}
-
-struct VS_INPUT
-{
-    float3 position : POSITION;
-    float3 normal : NORMAL0;
-    float4 color : COLOR;
-    float2 texCoord : TEXCOORD0;
+    uint padA;
+    uint padB;
+    uint padC;
 };
 
-struct PS_INPUT
+struct VSIn
 {
-    float4 position : SV_POSITION;
+    float3 Pos : POSITION;
+    float4 Nrm : NORMAL;
+    float4 Col : COLOR;
+    float2 UV : TEXCOORD;
 };
 
-PS_INPUT mainVS(VS_INPUT input)
+struct VSOut
 {
-    PS_INPUT output;
+    float4 PosH : SV_POSITION;
+};
 
-    float4x4 MVP = mul(mul(WorldMatrix, ViewMatrix), ProjectionMatrix);
-    output.position = mul(float4(input.position, 1.0f), MVP);
-
-    return output;
+VSOut mainVS(VSIn i)
+{
+    VSOut o;
+    float4 wpos = mul(float4(i.Pos, 1.0), Model);
+    float4 vpos = mul(wpos, View);
+    o.PosH = mul(vpos, Proj);
+    return o;
 }
 
-uint mainPS(PS_INPUT input) : SV_TARGET
+// 컬러ID 텍스처 포맷: R32_UINT → PS는 정수 반환
+uint mainPS(VSOut i) : SV_Target
 {
     return ObjectUUID;
 }

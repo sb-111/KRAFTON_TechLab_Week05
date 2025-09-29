@@ -24,6 +24,8 @@ void UStaticMeshComponent::Render(URenderer* Renderer, const FMatrix& ViewMatrix
     Renderer->DrawIndexedPrimitiveComponent(GetStaticMesh(), D3D10_PRIMITIVE_TOPOLOGY_TRIANGLELIST, MaterailSlots);
 }
 
+
+
 void UStaticMeshComponent::SetStaticMesh(const FString& PathFileName)
 {
 	StaticMesh = FObjManager::LoadObjStaticMesh(PathFileName);

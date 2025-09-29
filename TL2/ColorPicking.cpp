@@ -2,28 +2,47 @@
 #include "ColorPicking.h"
 #include "StaticMeshComponent.h"
 #include "StaticMeshActor.h"
+#include "StaticMesh.h"
 #include "Shader.h"
 #include "SceneComponent.h"
+#include "FViewport.h"
+#include "CameraActor.h"
+#include "Renderer.h"
+#include "World.h"
 
 FColorPickResources GColorPick;
 
-void CreateColorPickResources(ID3D11Device* Device, UINT W, UINT H)
+UColorPicking::UColorPicking() {}
+UColorPicking::~UColorPicking() {}
+
+void UColorPicking::CreateColorPickResources(ID3D11Device* Device, UINT W, UINT H)
 {
     GColorPick.Width = W;
     GColorPick.Height = H;
 
-    // ColorID 텍스처 (R32_UINT)
-    D3D11_TEXTURE2D_DESC td = {};
+    // --- ColorID 텍스처 (R32_UINT) ---
+    D3D11_TEXTURE2D_DESC td{};
     td.Width = W; td.Height = H;
     td.MipLevels = 1; td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R32_UINT;
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-
     Device->CreateTexture2D(&td, nullptr, &GColorPick.ColorIDTex);
-    Device->CreateRenderTargetView(GColorPick.ColorIDTex, nullptr, &GColorPick.ColorIDRTV);
-    Device->CreateShaderResourceView(GColorPick.ColorIDTex, nullptr, &GColorPick.ColorIDSRV);
+    // RTVDesc를 명시적으로 UINT로
+    D3D11_RENDER_TARGET_VIEW_DESC rtvDesc = {};
+    rtvDesc.Format = td.Format; // DXGI_FORMAT_R32_UINT
+    rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    rtvDesc.Texture2D.MipSlice = 0;
+    Device->CreateRenderTargetView(GColorPick.ColorIDTex, &rtvDesc, &GColorPick.ColorIDRTV);
+
+    // SRVDesc도 명시
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format = td.Format; // DXGI_FORMAT_R32_UINT
+    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Texture2D.MostDetailedMip = 0;
+    srvDesc.Texture2D.MipLevels = 1;
+    Device->CreateShaderResourceView(GColorPick.ColorIDTex, &srvDesc, &GColorPick.ColorIDSRV);
 
     // Staging 텍스처 (CPU read)
     td.BindFlags = 0;
@@ -31,332 +50,283 @@ void CreateColorPickResources(ID3D11Device* Device, UINT W, UINT H)
     td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     Device->CreateTexture2D(&td, nullptr, &GColorPick.StagingTex);
 
-    // 셰이더 컴파일 및 생성
-    std::wstring shaderPath = L"ColorPickingShader.hlsl";
-
+    // --- 컬러피킹 셰이더 ---
     ID3DBlob* vsBlob = nullptr;
     ID3DBlob* psBlob = nullptr;
-    ID3DBlob* errorBlob = nullptr;
-
-    HRESULT hr = D3DCompileFromFile(shaderPath.c_str(), nullptr, nullptr, "mainVS", "vs_5_0", 0, 0, &vsBlob, &errorBlob);
-    if (FAILED(hr))
-    {
-        if (errorBlob)
-        {
-            OutputDebugStringA((char*)errorBlob->GetBufferPointer());
-            errorBlob->Release();
-        }
-        return;
-    }
-
-    hr = D3DCompileFromFile(shaderPath.c_str(), nullptr, nullptr, "mainPS", "ps_5_0", 0, 0, &psBlob, &errorBlob);
-    if (FAILED(hr))
-    {
-        if (errorBlob)
-        {
-            OutputDebugStringA((char*)errorBlob->GetBufferPointer());
-            errorBlob->Release();
-        }
-        vsBlob->Release();
-        return;
-    }
-
+    D3DCompileFromFile(L"ColorPickingShader.hlsl", nullptr, nullptr, "mainVS", "vs_5_0", 0, 0, &vsBlob, nullptr);
+    D3DCompileFromFile(L"ColorPickingShader.hlsl", nullptr, nullptr, "mainPS", "ps_5_0", 0, 0, &psBlob, nullptr);
     Device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &GColorPick.VS);
     Device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &GColorPick.PS);
 
-    // 입력 레이아웃 생성
+    // 입력 레이아웃 (엔진의 정점 포맷과 정확히 일치)
     D3D11_INPUT_ELEMENT_DESC layout[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-        { "NORMAL", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-        { "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0,  0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },  // FLOAT3로 수정
+        { "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },  // offset 24로 수정
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0 },  // offset 40으로 수정
     };
-
     Device->CreateInputLayout(layout, ARRAYSIZE(layout), vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &GColorPick.InputLayout);
-
     vsBlob->Release();
     psBlob->Release();
 
-    // 상수 버퍼 생성 (ObjectID용)
-    D3D11_BUFFER_DESC bd = {};
-    bd.ByteWidth = sizeof(uint32_t) * 4; // 16바이트 정렬을 위해 4개 요소
-    bd.Usage = D3D11_USAGE_DYNAMIC;
-    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    Device->CreateBuffer(&bd, nullptr, &GColorPick.PerObjectCB);
+    // PerObjectCB (b2)
+    D3D11_BUFFER_DESC cbd{};
+    cbd.ByteWidth = sizeof(uint32_t) * 4;
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    Device->CreateBuffer(&cbd, nullptr, &GColorPick.PerObjectCB);
 
-    // 렌더 상태 생성
-    D3D11_RASTERIZER_DESC rsDesc = {};
+    // 파이프라인 상태
+    D3D11_RASTERIZER_DESC rsDesc{};
     rsDesc.FillMode = D3D11_FILL_SOLID;
     rsDesc.CullMode = D3D11_CULL_BACK;
-    rsDesc.FrontCounterClockwise = FALSE;
-    rsDesc.DepthBias = 0;
-    rsDesc.DepthBiasClamp = 0.0f;
-    rsDesc.SlopeScaledDepthBias = 0.0f;
     rsDesc.DepthClipEnable = TRUE;
-    rsDesc.ScissorEnable = FALSE;
-    rsDesc.MultisampleEnable = FALSE;
-    rsDesc.AntialiasedLineEnable = FALSE;
     Device->CreateRasterizerState(&rsDesc, &GColorPick.RS);
 
-    // 깊이 스텐실 상태 생성
-    D3D11_DEPTH_STENCIL_DESC dsDesc = {};
-    dsDesc.DepthEnable = TRUE;
-    dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-    dsDesc.DepthFunc = D3D11_COMPARISON_LESS;
-    dsDesc.StencilEnable = FALSE;
+    D3D11_DEPTH_STENCIL_DESC dsDesc{};
+    dsDesc.DepthEnable = FALSE;  // 컬러피킹에서는 깊이 테스트 비활성화
+    dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    dsDesc.DepthFunc = D3D11_COMPARISON_ALWAYS;
     Device->CreateDepthStencilState(&dsDesc, &GColorPick.DSS);
 
-    // 블렌드 상태 생성 (블렌딩 비활성화)
-    D3D11_BLEND_DESC blendDesc = {};
+    D3D11_BLEND_DESC blendDesc{};
     blendDesc.RenderTarget[0].BlendEnable = FALSE;
     blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     Device->CreateBlendState(&blendDesc, &GColorPick.BS);
+
+    // --- 디버그 셰이더(풀스크린) ---
+    ID3DBlob* dbgVS = nullptr;
+    ID3DBlob* dbgPS = nullptr;
+    D3DCompileFromFile(L"ColorPickDebug.hlsl", nullptr, nullptr, "mainVS", "vs_5_0", 0, 0, &dbgVS, nullptr);
+    D3DCompileFromFile(L"ColorPickDebug.hlsl", nullptr, nullptr, "mainPS", "ps_5_0", 0, 0, &dbgPS, nullptr);
+    Device->CreateVertexShader(dbgVS->GetBufferPointer(), dbgVS->GetBufferSize(), nullptr, &GColorPick.DebugVS);
+    Device->CreatePixelShader(dbgPS->GetBufferPointer(), dbgPS->GetBufferSize(), nullptr, &GColorPick.DebugPS);
+    dbgVS->Release(); dbgPS->Release();
+
+    // 디버그 샘플러 (Point clamp)
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    Device->CreateSamplerState(&sd, &GColorPick.DebugPointSampler);
+
+    // 디버그 Viewport CB (b0)
+    D3D11_BUFFER_DESC vpcb{};
+    vpcb.ByteWidth = 16;
+    vpcb.Usage = D3D11_USAGE_DYNAMIC;
+    vpcb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    vpcb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    Device->CreateBuffer(&vpcb, nullptr, &GColorPick.DebugViewportCB);
 }
 
-void ResizeColorPickResources(ID3D11Device* Device, UINT W, UINT H)
+void UColorPicking::ResizeColorPickResources(ID3D11Device* Device, UINT W, UINT H)
 {
     DestroyColorPickResources();
     CreateColorPickResources(Device, W, H);
 }
 
-void DestroyColorPickResources()
+void UColorPicking::DestroyColorPickResources()
 {
     auto r = [&](auto*& p) { if (p) { p->Release(); p = nullptr; } };
-    r(GColorPick.ColorIDTex);
-    r(GColorPick.ColorIDRTV);
-    r(GColorPick.ColorIDSRV);
-    r(GColorPick.StagingTex);
-    r(GColorPick.VS);
-    r(GColorPick.PS);
-    r(GColorPick.InputLayout);
-    r(GColorPick.PerObjectCB);
-    r(GColorPick.RS);
-    r(GColorPick.DSS);
-    r(GColorPick.BS);
+    r(GColorPick.ColorIDTex); r(GColorPick.ColorIDRTV); r(GColorPick.ColorIDSRV); r(GColorPick.StagingTex);
+    r(GColorPick.VS); r(GColorPick.PS); r(GColorPick.InputLayout);
+    r(GColorPick.PerObjectCB); r(GColorPick.RS); r(GColorPick.DSS); r(GColorPick.BS);
+    r(GColorPick.DebugVS); r(GColorPick.DebugPS); r(GColorPick.DebugPointSampler); r(GColorPick.DebugViewportCB);
     GColorPick.Width = GColorPick.Height = 0;
 }
 
-void RenderColorIDPass(ID3D11DeviceContext* DC,
+// ───────────────────────────────── Color Pick Pass ─────────────────────────────────
+void UColorPicking::BeginColorPickPass(ID3D11DeviceContext* DC, ID3D11DepthStencilView* DSV)
+{
+    // 컬러피킹은 깊이 테스트가 불필요하므로 DSV를 null로 설정
+    DC->OMSetRenderTargets(1, &GColorPick.ColorIDRTV, nullptr);
+
+    const float clear[4] = { 0,0,0,0 };
+    DC->ClearRenderTargetView(GColorPick.ColorIDRTV, clear);
+    // DSV는 사용하지 않으므로 클리어하지 않음
+
+    DC->RSSetState(GColorPick.RS);
+    DC->OMSetDepthStencilState(GColorPick.DSS, 0);
+    float bf[4] = { 0,0,0,0 };
+    DC->OMSetBlendState(GColorPick.BS, bf, 0xffffffff);
+
+    DC->VSSetShader(GColorPick.VS, nullptr, 0);
+    DC->PSSetShader(GColorPick.PS, nullptr, 0);
+    DC->IASetInputLayout(GColorPick.InputLayout);
+
+    // 컬러피킹 타깃 크기에 맞춘 뷰포트
+    D3D11_VIEWPORT vp{};
+    vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
+    vp.TopLeftX = 0; vp.TopLeftY = 0;
+    vp.Width = static_cast<float>(GColorPick.Width);
+    vp.Height = static_cast<float>(GColorPick.Height);
+    DC->RSSetViewports(1, &vp);
+}
+
+void UColorPicking::EndColorPickPass(ID3D11DeviceContext* DC)
+{
+    ID3D11RenderTargetView* nullRTV[1] = { nullptr };
+    DC->OMSetRenderTargets(1, nullRTV, nullptr);
+}
+
+// ─────────────────────────────── Draw One Actor ───────────────────────────────
+void UColorPicking::RenderActorForColorPicking(ID3D11DeviceContext* DC, AActor* Actor)
+{
+    if (!Actor || !Actor->IsActorVisible()) return;
+
+    UStaticMeshComponent* SMC = nullptr;
+
+    if (auto* SMA = Cast<AStaticMeshActor>(Actor)) {
+        SMC = SMA->GetStaticMeshComponent();
+    }
+    else {
+        for (USceneComponent* Comp : Actor->GetComponents()) {
+            if (auto* C = Cast<UStaticMeshComponent>(Comp)) { SMC = C; break; }
+        }
+    }
+    if (!SMC || !SMC->GetStaticMesh()) return;
+
+    // UUID → b2 (VS/PS 둘 다!)
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(DC->Map(GColorPick.PerObjectCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+        auto* u = reinterpret_cast<uint32_t*>(mapped.pData);
+        u[0] = Actor->UUID; u[1] = u[2] = u[3] = 0;
+        DC->Unmap(GColorPick.PerObjectCB, 0);
+    }
+    DC->VSSetConstantBuffers(2, 1, &GColorPick.PerObjectCB);
+    DC->PSSetConstantBuffers(2, 1, &GColorPick.PerObjectCB);
+
+    // 메시 드로우
+    UStaticMesh* Mesh = SMC->GetStaticMesh();
+    UINT stride = 48; // POSITION(12) + NORMAL(12) + COLOR(16) + TEXCOORD(8) = 48 bytes
+    UINT offset = 0;
+    ID3D11Buffer* VB = Mesh->GetVertexBuffer();
+    ID3D11Buffer* IB = Mesh->GetIndexBuffer();
+
+    DC->IASetVertexBuffers(0, 1, &VB, &stride, &offset);
+    DC->IASetIndexBuffer(IB, DXGI_FORMAT_R32_UINT, 0);
+    DC->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    DC->DrawIndexed(Mesh->GetIndexCount(), 0, 0);
+}
+
+void UColorPicking::RenderActorForColorPicking(ID3D11DeviceContext* DC, AActor* Actor, ACameraActor* Camera, FViewport* Viewport)
+{
+    if (!Actor || !Camera) return;
+
+    float aspect = (float)Viewport->GetSizeX() / (float)Viewport->GetSizeY();
+    FMatrix View = Camera->GetViewMatrix();
+    FMatrix Proj = Camera->GetProjectionMatrix(aspect, Viewport);
+    FMatrix Model = Actor->GetActorTransform().ToMatrixWithScaleLocalXYZ();
+
+    // b0,b1 업데이트는 엔진 RHI를 통해
+    UWorld::GetInstance().GetRenderer()->GetRHIDevice()->UpdateConstantBuffers(Model, View, Proj);
+
+    // 실제 드로우
+    RenderActorForColorPicking(DC, Actor);
+}
+
+// ───────────────────────────── Frame One-shot Pass ─────────────────────────────
+void UColorPicking::RenderColorIDPass(ID3D11DeviceContext* DC,
     ID3D11DepthStencilView* DSV,
     const FMatrix& View,
     const FMatrix& Proj,
     const TArray<AActor*>& Actors)
 {
-    float clear[4] = { 0,0,0,0 };
-    DC->OMSetRenderTargets(1, &GColorPick.ColorIDRTV, DSV);
-    DC->ClearRenderTargetView(GColorPick.ColorIDRTV, clear);
-    DC->ClearDepthStencilView(DSV, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+    BeginColorPickPass(DC, DSV);
 
-    // 렌더 상태 설정
-    DC->RSSetState(GColorPick.RS);
-    DC->OMSetDepthStencilState(GColorPick.DSS, 0);
-    float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-    DC->OMSetBlendState(GColorPick.BS, blendFactor, 0xffffffff);
+    // b1(View/Proj) 갱신
+     
+    
 
-    // 셰이더 바인딩
-    DC->VSSetShader(GColorPick.VS, nullptr, 0);
-    DC->PSSetShader(GColorPick.PS, nullptr, 0);
-    DC->IASetInputLayout(GColorPick.InputLayout);
-
-    // View/Projection 상수 버퍼 설정 (기존 시스템 사용)
-    // TODO: 기존 RHI 시스템의 상수버퍼를 사용하거나 별도로 생성 필요
-
-    for (AActor* Actor : Actors)
-    {
-        if (!Actor || !Actor->IsActorVisible()) continue;
-
-        // StaticMeshComponent 찾기
-        UStaticMeshComponent* StaticMeshComp = nullptr;
-
-        // AStaticMeshActor인지 먼저 확인
-        if (auto* StaticMeshActor = Cast<AStaticMeshActor>(Actor))
-        {
-            StaticMeshComp = StaticMeshActor->GetStaticMeshComponent();
-        }
-        else
-        {
-            // 일반 Actor의 컴포넌트에서 StaticMeshComponent 찾기
-            for (USceneComponent* Component : Actor->GetComponents())
-            {
-                if (auto* SMC = Cast<UStaticMeshComponent>(Component))
-                {
-                    StaticMeshComp = SMC;
-                    break;
-                }
-            }
-        }
-
-        if (!StaticMeshComp || !StaticMeshComp->GetStaticMesh())
-        {
-            continue;
-        }
-
-        // Object UUID 상수 버퍼 업데이트
-        uint32_t actorUUID = Actor->UUID;
-        D3D11_MAPPED_SUBRESOURCE mappedResource;
-        if (SUCCEEDED(DC->Map(GColorPick.PerObjectCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource)))
-        {
-            uint32_t* data = reinterpret_cast<uint32_t*>(mappedResource.pData);
-            data[0] = actorUUID;
-            data[1] = data[2] = data[3] = 0; // 패딩
-            DC->Unmap(GColorPick.PerObjectCB, 0);
-        }
-
-        // 상수 버퍼 바인딩
-        DC->VSSetConstantBuffers(2, 1, &GColorPick.PerObjectCB); // b2 슬롯
-
-        // 월드 매트릭스 설정 (기존 RHI 시스템 사용)
-        FMatrix WorldMatrix = Actor->GetWorldMatrix();
-        // TODO: 기존 RHI 시스템의 모델 CB 업데이트 함수 호출 필요
-
-        // 메시 렌더링
-        UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
-
-        UINT stride = sizeof(FVertexPositionColorTexturNormal);
-        UINT offset = 0;
-        ID3D11Buffer* VertexBuffer = StaticMesh->GetVertexBuffer();
-        ID3D11Buffer* IndexBuffer = StaticMesh->GetIndexBuffer();
-
-        DC->IASetVertexBuffers(0, 1, &VertexBuffer, &stride, &offset);
-        DC->IASetIndexBuffer(IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
-        DC->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-        DC->DrawIndexed(StaticMesh->GetIndexCount(), 0, 0);
+    for (AActor* A : Actors) {
+        if (!A || !A->IsActorVisible()) continue;
+        const FMatrix Model = A->GetActorTransform().ToMatrixWithScaleLocalXYZ();
+        UWorld::GetInstance().GetRenderer()->GetRHIDevice()->UpdateConstantBuffers(Model,View, Proj);
+        RenderActorForColorPicking(DC, A);
     }
+
+    EndColorPickPass(DC);
 }
 
-bool ReadColorUUIDAt(ID3D11DeviceContext* DC, int X, int Y, uint32_t& OutUUID)
+// ───────────────────────────── Readback ─────────────────────────────
+bool UColorPicking::ReadColorUUIDAt(ID3D11DeviceContext* DC, int X, int Y, uint32_t& OutUUID)
 {
     if (!GColorPick.StagingTex) return false;
-    if (X < 0 || Y < 0 || (UINT)X >= GColorPick.Width || (UINT)Y >= GColorPick.Height)
-        return false;
+    if (X < 0 || Y < 0 || (UINT)X >= GColorPick.Width || (UINT)Y >= GColorPick.Height) return false;
 
     DC->CopyResource(GColorPick.StagingTex, GColorPick.ColorIDTex);
 
-    D3D11_MAPPED_SUBRESOURCE m;
-    if (FAILED(DC->Map(GColorPick.StagingTex, 0, D3D11_MAP_READ, 0, &m)))
-        return false;
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(DC->Map(GColorPick.StagingTex, 0, D3D11_MAP_READ, 0, &m))) return false;
 
-    auto* row = reinterpret_cast<const uint32_t*>((const uint8_t*)m.pData + Y * m.RowPitch);
+    const uint8_t* base = static_cast<const uint8_t*>(m.pData);
+    const uint32_t* row = reinterpret_cast<const uint32_t*>(base + Y * m.RowPitch);
     OutUUID = row[X];
-    DC->Unmap(GColorPick.StagingTex, 0);
 
+    DC->Unmap(GColorPick.StagingTex, 0);
     return true;
 }
 
-AActor* GetActorByUUID(const TArray<AActor*>& Actors, uint32_t UUID)
+// ───────────────────────────── Utils ─────────────────────────────
+AActor* UColorPicking::GetActorByUUID(const TArray<AActor*>& Actors, uint32_t UUID)
 {
-    if (UUID == 0) return nullptr; // UUID 0은 무효
-
-    // UUID로 Actor 검색
-    for (AActor* Actor : Actors)
-    {
-        if (Actor && Actor->UUID == UUID)
-        {
-            return Actor;
-        }
-    }
-
-    return nullptr; // 찾지 못함
+    if (UUID == 0) return nullptr;
+    for (AActor* A : Actors) if (A && A->UUID == UUID) return A;
+    return nullptr;
 }
 
-AActor* PerformColorPicking(ID3D11DeviceContext* DC,
+AActor* UColorPicking::PerformColorPicking(ID3D11DeviceContext* DC,
     ID3D11DepthStencilView* DSV,
     const FMatrix& View,
     const FMatrix& Proj,
     const TArray<AActor*>& Actors,
-    int MouseX,
-    int MouseY)
+    int MouseX, int MouseY)
 {
-    // 컬러 UUID 패스 렌더링
     RenderColorIDPass(DC, DSV, View, Proj, Actors);
 
-    // 마우스 위치의 UUID 읽기
-    uint32_t ActorUUID = 0;
-    if (!ReadColorUUIDAt(DC, MouseX, MouseY, ActorUUID))
-        return nullptr;
-
-    // UUID로 Actor 찾기
-    return GetActorByUUID(Actors, ActorUUID);
+    uint32_t UUID = 0;
+    if (!ReadColorUUIDAt(DC, MouseX, MouseY, UUID)) return nullptr;
+    return GetActorByUUID(Actors, UUID);
 }
 
-// 컬러피킹 렌더 상태 설정
-void SetColorPickingRenderState(ID3D11DeviceContext* DC)
+// ───────────────────────────── Debug Present ─────────────────────────────
+void UColorPicking::PresentColorPickingResult(ID3D11DeviceContext* DC, ID3D11RenderTargetView* MainRTV)
 {
-    // 컬러피킹 전용 렌더 타겟 설정
-    float clear[4] = { 0,0,0,0 };
-    DC->OMSetRenderTargets(1, &GColorPick.ColorIDRTV, nullptr); // DSV는 외부에서 설정
-    DC->ClearRenderTargetView(GColorPick.ColorIDRTV, clear);
+    if (!GColorPick.ColorIDSRV || !MainRTV) return;
 
-    // 렌더 상태 설정
-    DC->RSSetState(GColorPick.RS);
-    DC->OMSetDepthStencilState(GColorPick.DSS, 0);
-    float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-    DC->OMSetBlendState(GColorPick.BS, blendFactor, 0xffffffff);
+    DC->OMSetRenderTargets(1, &MainRTV, nullptr);
 
-    // 셰이더 바인딩
-    DC->VSSetShader(GColorPick.VS, nullptr, 0);
-    DC->PSSetShader(GColorPick.PS, nullptr, 0);
-    DC->IASetInputLayout(GColorPick.InputLayout);
-}
+    D3D11_VIEWPORT vp{};
+    vp.Width = (float)GColorPick.Width;
+    vp.Height = (float)GColorPick.Height;
+    vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
+    DC->RSSetViewports(1, &vp);
 
-// 개별 Actor의 컬러피킹 렌더링
-void RenderActorForColorPicking(ID3D11DeviceContext* DC, AActor* Actor)
-{
-    if (!Actor || !Actor->IsActorVisible()) return;
-
-    // StaticMeshComponent 찾기
-    UStaticMeshComponent* StaticMeshComp = nullptr;
-    if (auto* StaticMeshActor = Cast<AStaticMeshActor>(Actor))
-    {
-        StaticMeshComp = StaticMeshActor->GetStaticMeshComponent();
-    }
-    else
-    {
-        for (USceneComponent* Component : Actor->GetComponents())
-        {
-            if (auto* SMC = Cast<UStaticMeshComponent>(Component))
-            {
-                StaticMeshComp = SMC;
-                break;
-            }
-        }
-    }
-
-    if (!StaticMeshComp || !StaticMeshComp->GetStaticMesh()) return;
-
-    // Object UUID 상수 버퍼 업데이트
-    uint32_t actorUUID = Actor->UUID;
-    D3D11_MAPPED_SUBRESOURCE mappedResource;
-    if (SUCCEEDED(DC->Map(GColorPick.PerObjectCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource)))
-    {
-        uint32_t* data = reinterpret_cast<uint32_t*>(mappedResource.pData);
-        data[0] = actorUUID;
-        data[1] = data[2] = data[3] = 0;
-        DC->Unmap(GColorPick.PerObjectCB, 0);
-    }
-
-    // 상수 버퍼 바인딩
-    DC->VSSetConstantBuffers(2, 1, &GColorPick.PerObjectCB);
-
-    // 메시 렌더링
-    UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
-    UINT stride = sizeof(FVertexPositionColorTexturNormal);
-    UINT offset = 0;
-    ID3D11Buffer* VertexBuffer = StaticMesh->GetVertexBuffer();
-    ID3D11Buffer* IndexBuffer = StaticMesh->GetIndexBuffer();
-
-    DC->IASetVertexBuffers(0, 1, &VertexBuffer, &stride, &offset);
-    DC->IASetIndexBuffer(IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
+    DC->IASetInputLayout(nullptr);
     DC->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    DC->VSSetShader(GColorPick.DebugVS, nullptr, 0);
+    DC->PSSetShader(GColorPick.DebugPS, nullptr, 0);
 
-    DC->DrawIndexed(StaticMesh->GetIndexCount(), 0, 0);
-}
+    // (b0) ViewportCB
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (SUCCEEDED(DC->Map(GColorPick.DebugViewportCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+        uint32_t* p = (uint32_t*)m.pData;
+        p[0] = GColorPick.Width;
+        p[1] = GColorPick.Height;
+        p[2] = p[3] = 0;
+        DC->Unmap(GColorPick.DebugViewportCB, 0);
+    }
+    DC->VSSetConstantBuffers(0, 1, &GColorPick.DebugViewportCB);
+    DC->PSSetConstantBuffers(0, 1, &GColorPick.DebugViewportCB);
 
-// 원래 렌더 상태 복원 (필요시 구현)
-void RestoreOriginalRenderState(ID3D11DeviceContext* DC)
-{
-    // 기존 렌더 타겟 복원은 외부에서 처리
-    // 필요한 상태 복원 로직 추가 가능
+    // t0 + s0
+    DC->PSSetShaderResources(0, 1, &GColorPick.ColorIDSRV);
+    DC->PSSetSamplers(0, 1, &GColorPick.DebugPointSampler);
+
+    // 풀스크린 트라이앵글
+    DC->Draw(3, 0);
+
+    // SRV 언바인딩
+    ID3D11ShaderResourceView* nullSRV[1] = { nullptr };
+    DC->PSSetShaderResources(0, 1, nullSRV);
 }

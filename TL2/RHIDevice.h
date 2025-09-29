@@ -30,7 +30,7 @@ public:
     //getter
     virtual ID3D11Device* GetDevice() = 0;
     virtual ID3D11DeviceContext* GetDeviceContext() = 0;
-
+    virtual ID3D11RenderTargetView* GetBackBufferRTV() const = 0;
     // create
     virtual void CreateDeviceAndSwapChain(HWND hWindow) = 0;;
     virtual void CreateFrameBuffer() = 0;

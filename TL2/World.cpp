@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "SelectionManager.h"
 #include "Picking.h"
+#include "ColorPicking.h"
 #include "SceneLoader.h"
 #include "CameraActor.h"
 #include "StaticMeshActor.h"
@@ -25,7 +26,7 @@ UWorld::UWorld() : ResourceManager(UResourceManager::GetInstance())
 , UIManager(UUIManager::GetInstance())
 , InputManager(UInputManager::GetInstance())
 , SelectionManager(USelectionManager::GetInstance())
-, BVH(nullptr)
+, BVH(nullptr),ColorPicking(nullptr)
 {
 }
 UWorld& UWorld::GetInstance()
@@ -41,6 +42,9 @@ UWorld& UWorld::GetInstance()
 
 UWorld::~UWorld()
 {
+	// 컬러피킹 정리
+	CleanupColorPicking();
+
 	for (AActor* Actor : Actors)
 	{
 		ObjectFactory::DeleteObject(Actor);
@@ -51,7 +55,7 @@ UWorld::~UWorld()
 	ObjectFactory::DeleteObject(MainCameraActor);
 	MainCameraActor = nullptr;
 
-	// Grid 정리 
+	// Grid 정리
 	ObjectFactory::DeleteObject(GridActor);
 	GridActor = nullptr;
 
@@ -120,7 +124,7 @@ void UWorld::Initialize()
 	InitializeMainCamera();
 	InitializeGrid();
 	InitializeGizmo();
-
+	InitializeColorPicking();
 
 	// 액터 간 참조 설정
 	SetupActorReferences();
@@ -190,6 +194,8 @@ void UWorld::RenderSceneGraph() {
 void UWorld::SetRenderer(URenderer* InRenderer)
 {
 	Renderer = InRenderer;
+
+	
 }
 
 void UWorld::Render()
@@ -343,46 +349,77 @@ void UWorld::RenderViewports(ACameraActor* Camera, FViewport* Viewport)
 	// === Draw Actors with Show Flag checks ===
 	Renderer->SetViewModeType(ViewModeIndex);
 
-	// 일반 액터들 렌더링
-	if (IsShowFlagEnabled(EEngineShowFlags::SF_Primitives))
+
+	if (bColorPickingMode) // 토글 키로 on/off
 	{
-		int AllActorCount = 0;
-		int FrustumCullCount = 0;
+		ID3D11DeviceContext* DC = Renderer->GetRHIDevice()->GetDeviceContext();
+		ID3D11DepthStencilView* DSV = Viewport->GetDepthStencilView();
+		ID3D11RenderTargetView* MainRTV = Viewport->GetRenderTargetView();
 
-		for (AActor* Actor : Actors)
+		// 1) 컬러피킹 패스 (ColorIDTex로 렌더)
+		ColorPicking->BeginColorPickPass(DC, DSV);
+
+		// (필수) 카메라의 View/Proj 를 b1에 업데이트
+		const float aspect = (float)Viewport->GetSizeX() / (float)Viewport->GetSizeY();
+		const FMatrix View = Camera->GetViewMatrix();
+		const FMatrix Proj = Camera->GetProjectionMatrix(aspect, Viewport);
+
+		for (AActor* A : Actors)
 		{
-			if (!Actor) continue;
-			if (Actor->GetActorHiddenInGame()) continue;
+			if (!A || !A->IsActorVisible()) continue;
+			const FMatrix Model = A->GetActorTransform().ToMatrixWithScaleLocalXYZ();
+			Renderer->GetRHIDevice()->UpdateConstantBuffers(Model, View, Proj);
+			ColorPicking->RenderActorForColorPicking(DC, A);
+		}
 
-			if (Cast<AStaticMeshActor>(Actor) && !IsShowFlagEnabled(EEngineShowFlags::SF_StaticMeshes))
-				continue;
+		ColorPicking->EndColorPickPass(DC);
 
-			AllActorCount++;
+		// 2) 메인 백버퍼에 ColorIDTex를 디버그로 오버레이
+		//    (이전에 바인딩된 RTV/DSV를 유지하려면 재바인딩 필요)
+		DC->OMSetRenderTargets(1, &MainRTV, DSV);
+		ColorPicking->PresentColorPickingResult(DC, MainRTV);
+	}
+	else {
+		// 일반 액터들 렌더링
+		if (IsShowFlagEnabled(EEngineShowFlags::SF_Primitives))
+		{
+			int AllActorCount = 0;
+			int FrustumCullCount = 0;
 
-			if (Actor->CollisionComponent)
+			for (AActor* Actor : Actors)
 			{
-				FBound Test = Actor->CollisionComponent->GetWorldBoundFromCube();
+				if (!Actor) continue;
+				if (Actor->GetActorHiddenInGame()) continue;
 
-				// 절두체 밖에 있다면, 이 액터의 렌더링 과정을 모두 건너뜁니다.
-				if (!ViewFrustum.IsVisible(Test))
-				{
-					FrustumCullCount++;
-
+				if (Cast<AStaticMeshActor>(Actor) && !IsShowFlagEnabled(EEngineShowFlags::SF_StaticMeshes))
 					continue;
+
+				AllActorCount++;
+
+				if (Actor->CollisionComponent)
+				{
+					FBound Test = Actor->CollisionComponent->GetWorldBoundFromCube();
+
+					// 절두체 밖에 있다면, 이 액터의 렌더링 과정을 모두 건너뜁니다.
+					if (!ViewFrustum.IsVisible(Test))
+					{
+						FrustumCullCount++;
+
+						continue;
+					}
 				}
-			}
 
-			bool bIsSelected = SelectionManager.IsActorSelected(Actor);
-			/*if (bIsSelected)
-				Renderer->OMSetDepthStencilState(EComparisonFunc::Always);*/ // 이렇게 하면, 같은 메시에 속한 정점끼리도 뒤에 있는게 앞에 그려지는 경우가 발생해, 이상하게 렌더링 됨.
+				bool bIsSelected = SelectionManager.IsActorSelected(Actor);
+				/*if (bIsSelected)
+					Renderer->OMSetDepthStencilState(EComparisonFunc::Always);*/ // 이렇게 하면, 같은 메시에 속한 정점끼리도 뒤에 있는게 앞에 그려지는 경우가 발생해, 이상하게 렌더링 됨.
 
-			Renderer->UpdateHighLightConstantBuffer(bIsSelected, rgb, 0, 0, 0, 0);
+				Renderer->UpdateHighLightConstantBuffer(bIsSelected, rgb, 0, 0, 0, 0);
 
-			for (USceneComponent* Component : Actor->GetComponents())
-			{
-				if (!Component) continue;
-				if (UActorComponent* ActorComp = Cast<UActorComponent>(Component))
-					if (!ActorComp->IsActive()) continue;
+				for (USceneComponent* Component : Actor->GetComponents())
+				{
+					if (!Component) continue;
+					if (UActorComponent* ActorComp = Cast<UActorComponent>(Component))
+						if (!ActorComp->IsActive()) continue;
 
 
 					if (Cast<UTextRenderComponent>(Component) && !IsShowFlagEnabled(EEngineShowFlags::SF_BillboardText))
@@ -390,48 +427,52 @@ void UWorld::RenderViewports(ACameraActor* Camera, FViewport* Viewport)
 
 					//if (Cast<UAABoundingBoxComponent>(Component) && !IsShowFlagEnabled(EEngineShowFlags::SF_BoundingBoxes))
 						//continue;
+					if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
+					{
+						Renderer->SetViewModeType(ViewModeIndex);
+						Primitive->Render(Renderer, ViewMatrix, ProjectionMatrix);
+						//	Renderer->OMSetDepthStencilState(EComparisonFunc::LessEqual);
+					}
+				}
+				Renderer->OMSetBlendState(false);
+			}
+		}
+
+		// 엔진 액터들 (그리드 등)
+		for (AActor* EngineActor : EngineActors)
+		{
+			if (!EngineActor) continue;
+			if (EngineActor->GetActorHiddenInGame()) continue;
+
+			if (Cast<AGridActor>(EngineActor) && !IsShowFlagEnabled(EEngineShowFlags::SF_Grid))
+				continue;
+
+			for (USceneComponent* Component : EngineActor->GetComponents())
+			{
+				if (!Component) continue;
+				if (UActorComponent* ActorComp = Cast<UActorComponent>(Component))
+					if (!ActorComp->IsActive()) continue;
+
 				if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
 				{
 					Renderer->SetViewModeType(ViewModeIndex);
 					Primitive->Render(Renderer, ViewMatrix, ProjectionMatrix);
-				//	Renderer->OMSetDepthStencilState(EComparisonFunc::LessEqual);
+					Renderer->OMSetDepthStencilState(EComparisonFunc::LessEqual);
 				}
 			}
 			Renderer->OMSetBlendState(false);
+
 		}
-	}
+		RenderSceneGraph();
 
-	// 엔진 액터들 (그리드 등)
-	for (AActor* EngineActor : EngineActors)
-	{
-		if (!EngineActor) continue;
-		if (EngineActor->GetActorHiddenInGame()) continue;
+		Renderer->EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
 
-		if (Cast<AGridActor>(EngineActor) && !IsShowFlagEnabled(EEngineShowFlags::SF_Grid))
-			continue;
 
-		for (USceneComponent* Component : EngineActor->GetComponents())
-		{
-			if (!Component) continue;
-			if (UActorComponent* ActorComp = Cast<UActorComponent>(Component))
-				if (!ActorComp->IsActive()) continue;
+		Renderer->UpdateHighLightConstantBuffer(false, rgb, 0, 0, 0, 0);
 
-			if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
-			{
-				Renderer->SetViewModeType(ViewModeIndex);
-				Primitive->Render(Renderer, ViewMatrix, ProjectionMatrix);
-				Renderer->OMSetDepthStencilState(EComparisonFunc::LessEqual);
-			}
-		}
-		Renderer->OMSetBlendState(false);
+		// ───────────── 컬러 피킹 모드 ─────────────
 
 	}
-	RenderSceneGraph();
-
-	Renderer->EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);
-
-
-	Renderer->UpdateHighLightConstantBuffer(false, rgb, 0, 0, 0, 0);
 
 }
 
@@ -449,6 +490,12 @@ void UWorld::Tick(float DeltaSeconds)
 		if (EngineActor) EngineActor->Tick(DeltaSeconds);
 	}
 	GizmoActor->Tick(DeltaSeconds);
+
+	// R키 입력 처리 - 렌더링 모드 전환
+	if (InputManager.IsKeyPressed('R'))
+	{
+		ToggleRenderingMode();
+	}
 
 	//ProcessActorSelection();
 	ProcessViewportInput();
@@ -883,4 +930,44 @@ void UWorld::SaveScene(const FString& SceneName)
 AGizmoActor* UWorld::GetGizmoActor()
 {
 	return GizmoActor;
+}
+
+// ===== 컬러피킹 함수 구현 =====
+
+void UWorld::InitializeColorPicking()
+{
+	ColorPicking = NewObject<UColorPicking>();
+ 
+
+    if (Renderer && Renderer->GetRHIDevice())
+    {
+        ID3D11Device* Device = Renderer->GetRHIDevice()->GetDevice();
+		ColorPicking->CreateColorPickResources(Device, (UINT)CLIENTWIDTH, (UINT)CLIENTHEIGHT);
+      
+        UE_LOG("Color picking initialized with size: %dx%d", (int)CLIENTWIDTH, (int)CLIENTHEIGHT);
+    }
+}
+
+void UWorld::CleanupColorPicking()
+{
+
+		ColorPicking->DestroyColorPickResources();
+        UE_LOG("Color picking cleaned up");
+
+}
+
+// ===== 렌더링 모드 전환 함수 구현 =====
+
+void UWorld::ToggleRenderingMode()
+{
+    bColorPickingMode = !bColorPickingMode;
+
+    if (bColorPickingMode)
+    {
+        UE_LOG("Switched to Color Picking Mode");
+    }
+    else
+    {
+        UE_LOG("Switched to Normal Rendering Mode");
+    }
 }

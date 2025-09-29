@@ -21,6 +21,7 @@ struct FPrimitiveData;
 class SViewportWindow;
 class UOctree;
 class FBVH;
+class UColorPicking;
 /**
  * UWorld
  * - 월드 단위의 액터/타임/매니저 관리 클래스
@@ -107,6 +108,16 @@ public:
     void RenderViewports(ACameraActor* Camera, FViewport* Viewport);
     //void GameRender(ACameraActor* Camera, FViewport* Viewport);
 
+    /** === 컬러피킹 === */
+    void InitializeColorPicking();
+    void CleanupColorPicking();
+    AActor* HandleMouseClick(int MouseX, int MouseY);
+    AActor* HandleMouseClickWithViewport(const FViewport* Viewport, int MouseX, int MouseY);
+
+    /** === 렌더링 모드 전환 === */
+    void ToggleRenderingMode();
+    bool IsColorPickingMode() const { return bColorPickingMode; }
+
 
     /** === 필요한 엑터 게터 === */
     const TArray<AActor*>& GetActors() { return Actors; }
@@ -163,9 +174,16 @@ private:
     
     EViewModeIndex ViewModeIndex = EViewModeIndex::VMI_Unlit;
 
+    /** === 렌더링 모드 === */
+    bool bColorPickingMode = false;  // false: 일반 렌더링, true: 컬러피킹 모드
+
+    /** == 공간분할 알고리즘 ==*/
     UOctree* Octree;
     FBVH* BVH;
-};
+
+    /** === 컬러피킹 === */
+ UColorPicking* ColorPicking;
+ };
 template<class T>
 inline T* UWorld::SpawnActor()
 {

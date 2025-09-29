@@ -44,6 +44,7 @@
 #include"RenderViewportSwitcherWidget.h"
 #include "MenuBarWidget.h"
 #include"Octree.h"
+#include"ColorPicking.h"
 // ... (rest of the file)
 IMPLEMENT_CLASS(UWorld)
 
@@ -113,3 +114,4 @@ IMPLEMENT_CLASS(UDynamicMesh)
 IMPLEMENT_CLASS(ULineDynamicMesh)
 IMPLEMENT_CLASS(UTextQuad)
 IMPLEMENT_CLASS(UOctree)
+IMPLEMENT_CLASS(UColorPicking)

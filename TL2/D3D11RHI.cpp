@@ -861,3 +861,8 @@ void D3D11RHI::PSSetDefaultSampler(UINT StartSlot)
 {
 	DeviceContext->PSSetSamplers(StartSlot, 1, &DefaultSamplerState);
 }
+
+ID3D11RenderTargetView* D3D11RHI::GetBackBufferRTV() const
+{
+    return RenderTargetView;
+}
