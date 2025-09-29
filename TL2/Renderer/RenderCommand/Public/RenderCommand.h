@@ -21,19 +21,56 @@ enum class ERHICommandType : uint8
     Num
 };
 
+// Unreal Engine 스타일 Sorting Key 비트 마스크 정의
+namespace SortingKeyBits
+{
+    // 64-bit Sorting Key 구성 (MSB -> LSB)
+    static constexpr uint64 DepthShift = 32;        // [63:32] Depth 정보 (32 bits)
+    static constexpr uint64 MaterialShift = 16;     // [31:16] Material ID (16 bits)
+    static constexpr uint64 MeshShift = 8;          // [15:8]  Mesh ID (8 bits)
+    static constexpr uint64 PriorityShift = 0;      // [7:0]   Priority (8 bits)
+    
+    static constexpr uint64 DepthMask = 0xFFFFFFFFULL << DepthShift;
+    static constexpr uint64 MaterialMask = 0xFFFFULL << MaterialShift;
+    static constexpr uint64 MeshMask = 0xFFULL << MeshShift;
+    static constexpr uint64 PriorityMask = 0xFFULL << PriorityShift;
+};
+
+// Sorting Key 생성 헬퍼 함수
+inline uint64 CreateSortingKey(uint32 DepthInt, uint16 MaterialID, uint8 MeshID, uint8 Priority)
+{
+    return (static_cast<uint64>(DepthInt) << SortingKeyBits::DepthShift) |
+           (static_cast<uint64>(MaterialID) << SortingKeyBits::MaterialShift) |
+           (static_cast<uint64>(MeshID) << SortingKeyBits::MeshShift) |
+           (static_cast<uint64>(Priority) << SortingKeyBits::PriorityShift);
+}
+
 /**
  * @brief Renderer한테 보내야 하는 정보를 담는 클래스
- * 해당 정보를 통해 가지고 있는 Rendering 정보를 
+ * Unreal Engine 스타일 Sorting Key 지원
  */
 class IRHICommand
 {
+protected:
+    uint64 SortingKey = 0; // Unreal-style 64-bit Sorting Key
+    
 public:
     IRHICommand() = default;
     virtual ~IRHICommand() = default;
 
     virtual void Execute() = 0;
     virtual ERHICommandType GetCommandType() const = 0;
+    
+    // Sorting Key 접근자
+    uint64 GetSortingKey() const { return SortingKey; }
+    void SetSortingKey(uint64 InSortingKey) { SortingKey = InSortingKey; }
+    
+    // Sorting Key 컴포넌트 추출 헬퍼
+    uint32 GetDepthInt() const { return static_cast<uint32>((SortingKey & SortingKeyBits::DepthMask) >> SortingKeyBits::DepthShift); }
+    uint16 GetMaterialID() const { return static_cast<uint16>((SortingKey & SortingKeyBits::MaterialMask) >> SortingKeyBits::MaterialShift); }
+    uint8 GetMeshID() const { return static_cast<uint8>((SortingKey & SortingKeyBits::MeshMask) >> SortingKeyBits::MeshShift); }
+    uint8 GetPriority() const { return static_cast<uint8>((SortingKey & SortingKeyBits::PriorityMask) >> SortingKeyBits::PriorityShift); }
 
-    // XXX(KHJ): FName_None 처리하고 싶은데 없고 귀찮으니 어차피 직접 호출할 일 없어야 하니까 적당한 값으로 처리
+    // XXX(KHJ): FName_None 처리하고 싶은데 없고 귀찮으니 어차피 직접 호출할 일 없어야 하니깐 적당한 값으로 처리
     virtual const FName& GetName() const { return FName{""}; }
 };

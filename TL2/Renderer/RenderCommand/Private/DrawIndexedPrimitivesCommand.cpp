@@ -311,3 +311,81 @@ void FRHIDrawIndexedPrimitivesCommand::RenderGizmoComponent(UStaticMeshComponent
     // DrawCall 통계 추가 (기즈모는 디버그 패스로 분류)
     URenderingStatsCollector::GetInstance().IncrementDebugPassDrawCalls();
 }
+
+// =============================================================================
+// Sorting Key 초기화 구현 (Unreal Engine 스타일)
+// =============================================================================
+void FRHIDrawIndexedPrimitivesCommand::InitializeSortingKey(UPrimitiveComponent* InComponent, const FMatrix& InViewMatrix)
+{
+    if (!InComponent)
+    {
+        SetSortingKey(0);
+        return;
+    }
+    
+    // Material 정보 추출
+    MaterialPtr = InComponent->GetMaterial();
+    uint16 materialID = 0;
+    if (MaterialPtr)
+    {
+        // Material 포인터를 16-bit ID로 변환 (상위 비트 사용)
+        uintptr_t materialAddr = reinterpret_cast<uintptr_t>(MaterialPtr);
+        materialID = static_cast<uint16>((materialAddr >> 4) & 0xFFFF); // 연결 4비트 제거, 16비트 취치
+    }
+    
+    // Mesh ID 추출 (StaticMesh 기반)
+    uint8 meshID = 0;
+    if (UStaticMeshComponent* StaticMeshComp = Cast<UStaticMeshComponent>(InComponent))
+    {
+        if (UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh())
+        {
+            uintptr_t meshAddr = reinterpret_cast<uintptr_t>(StaticMesh);
+            meshID = static_cast<uint8>((meshAddr >> 4) & 0xFF); // 8비트 Mesh ID
+        }
+    }
+    
+    // Depth 계산 단순화 (임시로 좌표계 사용)
+    float depth = 100.0f; // 기본 depth 값
+    
+    // Depth를 32-bit 정수로 변환 (Unreal 방식)
+    // 거리에 비례해서 정렬되도록 IEEE 754 비트 패턴 활용
+    uint32 depthInt;
+    if (depth >= 0.0f)
+    {
+        // 양수: IEEE 754 비트 패턴 그대로 사용
+        depthInt = *(reinterpret_cast<uint32*>(&depth));
+    }
+    else
+    {
+        // 음수: 비트 변환으로 정렬 순서 유지
+        uint32 temp = *(reinterpret_cast<uint32*>(&depth));
+        depthInt = 0x80000000U ^ temp; // Sign bit flip + invert
+    }
+    
+    // Priority 설정 (기즈모, 반투명 계살)
+    uint8 priority = 128; // 기본 우선순위 (128 = 중간)
+    
+    if (bUseOverrideColor)
+    {
+        // 기즈모는 높은 우선순위 (앞에 렌더링)
+        priority = 255; // 최고 우선순위
+    }
+    // 반투명 Material 체크는 나중에 구현 (임시로 비활성화)
+    /*
+    else if (MaterialPtr && MaterialPtr->IsTransparent())
+    {
+        // 반투명 Material은 낮은 우선순위 (뒤에서 앞으로)
+        priority = 64; // 낮은 우선순위
+    }
+    */
+    
+    // 64-bit Sorting Key 생성
+    uint64 sortingKey = CreateSortingKey(depthInt, materialID, meshID, priority);
+    SetSortingKey(sortingKey);
+    
+    // 디버그 정보 출력 (릴리즈에서는 제거)
+    #ifdef _DEBUG
+    // UE_LOG("바그: [Sorting] Material: %p, Mesh: %p, Depth: %.2f, Priority: %d, Key: 0x%016llX\n", 
+    //        MaterialPtr, meshID, depth, priority, sortingKey);
+    #endif
+}

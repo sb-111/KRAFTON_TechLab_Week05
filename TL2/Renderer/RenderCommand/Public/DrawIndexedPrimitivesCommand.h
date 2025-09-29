@@ -17,15 +17,10 @@ public:
     FRHIDrawIndexedPrimitivesCommand(URHIDevice* InRHIDevice, UPrimitiveComponent* InComponent,
                                      const FMatrix& InViewMatrix, const FMatrix& InProjMatrix)
         : RHIDevice(InRHIDevice), Component(InComponent), ViewMatrix(InViewMatrix),
-          ProjMatrix(InProjMatrix), MaterialID(0), MaterialPtr(nullptr),
+          ProjMatrix(InProjMatrix), MaterialPtr(nullptr),
           OverrideColor(FVector(1.0f, 1.0f, 1.0f)), bUseOverrideColor(false), bIsHovering(false)
     {
-        // Material 정보 추출 (정렬을 위함)
-        if (Component)
-        {
-            MaterialPtr = Component->GetMaterial();
-            MaterialID = MaterialPtr ? reinterpret_cast<uintptr_t>(MaterialPtr) : 0;
-        }
+        InitializeSortingKey(InComponent, InViewMatrix);
     }
 
     // 기즈모용 색상 오버라이드 생성자
@@ -33,15 +28,10 @@ public:
                                      const FMatrix& InViewMatrix, const FMatrix& InProjMatrix,
                                      const FVector& InOverrideColor)
         : RHIDevice(InRHIDevice), Component(InComponent), ViewMatrix(InViewMatrix),
-          ProjMatrix(InProjMatrix), MaterialID(0), MaterialPtr(nullptr),
+          ProjMatrix(InProjMatrix), MaterialPtr(nullptr),
           OverrideColor(InOverrideColor), bUseOverrideColor(true), bIsHovering(false)
     {
-        // Material 정보 추출 (정렬을 위함)
-        if (Component)
-        {
-            MaterialPtr = Component->GetMaterial();
-            MaterialID = MaterialPtr ? reinterpret_cast<uintptr_t>(MaterialPtr) : 0;
-        }
+        InitializeSortingKey(InComponent, InViewMatrix);
     }
 
     // 기즈모 호버링용 생성자
@@ -49,15 +39,10 @@ public:
                                      const FMatrix& InViewMatrix, const FMatrix& InProjMatrix,
                                      const FVector& InOverrideColor, bool bInIsHovering)
         : RHIDevice(InRHIDevice), Component(InComponent), ViewMatrix(InViewMatrix),
-          ProjMatrix(InProjMatrix), MaterialID(0), MaterialPtr(nullptr),
+          ProjMatrix(InProjMatrix), MaterialPtr(nullptr),
           OverrideColor(InOverrideColor), bUseOverrideColor(true), bIsHovering(bInIsHovering)
     {
-        // Material 정보 추출 (정렬을 위함)
-        if (Component)
-        {
-            MaterialPtr = Component->GetMaterial();
-            MaterialID = MaterialPtr ? reinterpret_cast<uintptr_t>(MaterialPtr) : 0;
-        }
+        InitializeSortingKey(InComponent, InViewMatrix);
     }
 
     void Execute() override;
@@ -72,15 +57,18 @@ public:
         return ERHICommandType::DrawIndexedPrimitives;
     }
 
-    // Material 기반 정렬을 위한 접근자들
-    uintptr_t GetMaterialID() const { return MaterialID; }
+    // Sorting Key 기반 정렬 지원 (초고속 Radix Sort 용)
+    uint64 GetSortKey() const { return GetSortingKey(); }
     class UMaterial* GetMaterial() const { return MaterialPtr; }
     UPrimitiveComponent* GetComponent() const { return Component; }
+    
+    // 후위 호환성을 위한 MaterialID 접근자 (내부에서 Sorting Key 사용)
+    uint16 GetMaterialID() const { return IRHICommand::GetMaterialID(); }
 
-    // 정렬을 위한 비교 연산자
+    // Sorting Key 기반 비교 연산자 (초고속!)
     bool operator<(const FRHIDrawIndexedPrimitivesCommand& Other) const
     {
-        return MaterialID < Other.MaterialID;
+        return GetSortingKey() < Other.GetSortingKey();
     }
 
 private:
@@ -89,12 +77,14 @@ private:
     FMatrix ViewMatrix;
     FMatrix ProjMatrix;
 
-    // Material 정렬을 위한 정보
-    uintptr_t MaterialID;          // Material 포인터를 정수로 변환한 ID (정렬용)
+    // Material 정보 (실제 렌더링용)
     class UMaterial* MaterialPtr;  // 실제 Material 포인터
 
     // 기즈모 색상 오버라이드 (기즈모 전용)
     FVector OverrideColor;         // RGB 색상 (기즈모용)
     bool bUseOverrideColor;        // 색상 오버라이드 사용 여부
     bool bIsHovering;              // 호버링 상태 (노란색 하이라이트용)
+    
+    // Sorting Key 초기화 헬퍼 메소드
+    void InitializeSortingKey(UPrimitiveComponent* InComponent, const FMatrix& InViewMatrix);
 };

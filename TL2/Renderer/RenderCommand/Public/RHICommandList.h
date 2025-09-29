@@ -62,4 +62,7 @@ private:
     bool bIsExecuting = false;
     
     void InternalExecuteCommand(IRHICommand* Command);
+    
+    // Sorting Key 기반 초고속 정렬
+    static void RadixSortDrawCommands(class FRHIDrawIndexedPrimitivesCommand** Commands, size_t Count);
 };

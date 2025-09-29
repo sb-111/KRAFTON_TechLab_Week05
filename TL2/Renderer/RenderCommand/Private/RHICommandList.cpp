@@ -15,8 +15,8 @@ class FRHISetRenderTargetCommand;
 
 FRHICommandList::FRHICommandList(URHIDevice* InRHIDevice)
     : RHIDevice(InRHIDevice)
-    , ExecutedCommandCount(0)
-    , TotalDrawCalls(0)
+      , ExecutedCommandCount(0)
+      , TotalDrawCalls(0)
 {
 }
 
@@ -62,6 +62,67 @@ void FRHICommandList::Execute()
     }
 
     bIsExecuting = false;
+}
+
+// Radix Sort 기능 구현
+void FRHICommandList::RadixSortDrawCommands(FRHIDrawIndexedPrimitivesCommand** Commands,
+                                            size_t Count)
+{
+    if (Count <= 1)
+    {
+        return;
+    }
+
+    // 64-bit Sorting Key 기반 초고속 Radix Sort (Unreal Engine 스타일)
+    static constexpr size_t RADIX_BITS = 8;
+    static constexpr size_t RADIX_SIZE = 1 << RADIX_BITS;
+    static constexpr size_t PASSES = sizeof(uint64) * 8 / RADIX_BITS; // 64-bit = 8 passes
+
+    // 임시 버퍼 (대용량 대응)
+    thread_local FRHIDrawIndexedPrimitivesCommand* TempBuffer[65536];
+    FRHIDrawIndexedPrimitivesCommand** Source = Commands;
+    FRHIDrawIndexedPrimitivesCommand** Dest = TempBuffer;
+
+    // 8번의 pass로 64-bit key를 완전 정렬
+    for (size_t pass = 0; pass < PASSES; ++pass)
+    {
+        size_t CountArray[RADIX_SIZE] = {0};
+        size_t shift = pass * RADIX_BITS;
+
+        // Counting phase - 64-bit Sorting Key 사용
+        for (size_t i = 0; i < Count; ++i)
+        {
+            uint64 sortingKey = Source[i]->GetSortKey();
+            size_t digit = (sortingKey >> shift) & (RADIX_SIZE - 1);
+            CountArray[digit]++;
+        }
+
+        // Prefix sum
+        size_t total = 0;
+        for (size_t i = 0; i < RADIX_SIZE; ++i)
+        {
+            size_t temp = CountArray[i];
+            CountArray[i] = total;
+            total += temp;
+        }
+
+        // Distribution phase - 안정적인 정렬 (Stable Sort)
+        for (size_t i = 0; i < Count; ++i)
+        {
+            uint64 sortingKey = Source[i]->GetSortKey();
+            size_t digit = (sortingKey >> shift) & (RADIX_SIZE - 1);
+            Dest[CountArray[digit]++] = Source[i];
+        }
+
+        // 버퍼 스왑 (다음 pass에서 사용)
+        std::swap(Source, Dest);
+    }
+
+    // 최종 결과가 TempBuffer에 있으면 원본에 복사
+    if (Source != Commands)
+    {
+        memcpy(Commands, Source, Count * sizeof(FRHIDrawIndexedPrimitivesCommand*));
+    }
 }
 
 void FRHICommandList::ExecuteWithMaterialSorting()
@@ -114,12 +175,11 @@ void FRHICommandList::ExecuteWithMaterialSorting()
         }
     }
 
-    // 2. Draw Command들을 Material ID로 정렬
-    std::sort(DrawCommands.begin(), DrawCommands.end(),
-              [](const FRHIDrawIndexedPrimitivesCommand* A, const FRHIDrawIndexedPrimitivesCommand* B)
-              {
-                  return A->GetMaterialID() < B->GetMaterialID();
-              });
+    // 2. Draw Command들을 64-bit Sorting Key로 초고속 Radix Sort!
+    if (!DrawCommands.empty())
+    {
+        RadixSortDrawCommands(DrawCommands.data(), DrawCommands.size());
+    }
 
     // 3. 정렬된 순서로 실행 (Context Switching 최소화)
     // 먼저 기타 Command들 실행
@@ -133,7 +193,8 @@ void FRHICommandList::ExecuteWithMaterialSorting()
     }
 
     // 4. Material별로 정렬된 Draw Command 실행
-    UMaterial* CurrentMaterial = reinterpret_cast<UMaterial*>(-1); // 처음 설정도 카운트하기 위해 유효하지 않은 값으로 초기화
+    UMaterial* CurrentMaterial = reinterpret_cast<UMaterial*>(-1);
+    // 처음 설정도 카운트하기 위해 유효하지 않은 값으로 초기화
     for (FRHIDrawIndexedPrimitivesCommand* DrawCmd : DrawCommands)
     {
         if (DrawCmd)
@@ -199,27 +260,35 @@ void FRHICommandList::SetBlendState(bool bEnableBlending)
     EnqueueCommand<FRHISetBlendStateCommand>(bEnableBlending);
 }
 
-void FRHICommandList::UpdateConstantBuffers(const FMatrix& Model, const FMatrix& View, const FMatrix& Projection)
+void FRHICommandList::UpdateConstantBuffers(const FMatrix& Model, const FMatrix& View,
+                                            const FMatrix& Projection)
 {
     EnqueueCommand<FRHIUpdateConstantBufferCommand>(Model, View, Projection);
 }
 
-void FRHICommandList::DrawIndexedPrimitive(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix)
+void FRHICommandList::DrawIndexedPrimitive(UPrimitiveComponent* Component,
+                                           const FMatrix& ViewMatrix, const FMatrix& ProjMatrix)
 {
     EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix);
 }
 
-void FRHICommandList::DrawIndexedPrimitiveWithColor(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix, const FVector& Color)
+void FRHICommandList::DrawIndexedPrimitiveWithColor(UPrimitiveComponent* Component,
+                                                    const FMatrix& ViewMatrix,
+                                                    const FMatrix& ProjMatrix, const FVector& Color)
 {
     EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix, Color);
 }
 
-void FRHICommandList::DrawIndexedPrimitiveWithColorAndHovering(UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix, const FVector& Color, bool bIsHovering)
+void FRHICommandList::DrawIndexedPrimitiveWithColorAndHovering(
+    UPrimitiveComponent* Component, const FMatrix& ViewMatrix, const FMatrix& ProjMatrix,
+    const FVector& Color, bool bIsHovering)
 {
-    EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix, Color, bIsHovering);
+    EnqueueCommand<FRHIDrawIndexedPrimitivesCommand>(Component, ViewMatrix, ProjMatrix, Color,
+                                                     bIsHovering);
 }
 
-void FRHICommandList::SetViewport(float X, float Y, float Width, float Height, float MinDepth, float MaxDepth)
+void FRHICommandList::SetViewport(float X, float Y, float Width, float Height, float MinDepth,
+                                  float MaxDepth)
 {
     // 직접 RHI 호출 (단순한 작업이므로 Command로 감쌀 필요 없음)
     if (RHIDevice)
@@ -231,7 +300,7 @@ void FRHICommandList::SetViewport(float X, float Y, float Width, float Height, f
         Viewport.Height = Height;
         Viewport.MinDepth = MinDepth;
         Viewport.MaxDepth = MaxDepth;
-        
+
         RHIDevice->GetDeviceContext()->RSSetViewports(1, &Viewport);
     }
 }
