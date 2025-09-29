@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "SWindow.h"
 #include "Frustum.h"
 

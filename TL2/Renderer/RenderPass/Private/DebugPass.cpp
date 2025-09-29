@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "../Public/DebugPass.h"
 
 #include "CameraActor.h"
@@ -80,7 +80,7 @@ void FDebugPass::Execute(const FSceneView* View, FSceneRenderer* SceneRenderer)
     RenderDebugComponents(View, SceneRenderer);
     
     // === 옥트리 박스 렌더링 ===
-    RenderOctreeBoxes(View, SceneRenderer);
+    // RenderOctreeBoxes(View, SceneRenderer);
 
     // === 라인 배치 종료 (배치된 모든 라인들을 한번에 렌더링) ===
     EndLineBatch(FMatrix::Identity(), ViewMatrix, ProjectionMatrix);

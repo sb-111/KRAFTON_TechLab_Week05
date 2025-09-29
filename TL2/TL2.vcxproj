@@ -123,6 +123,7 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <AdditionalIncludeDirectories>$(ProjectDir);d3dtk</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -145,6 +146,7 @@
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <AdditionalIncludeDirectories>$(ProjectDir);d3dtk</AdditionalIncludeDirectories>
       <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -196,7 +198,6 @@
     <ClCompile Include="Object.cpp" />
     <ClCompile Include="PickingTimer.cpp" />
     <ClCompile Include="PrimitiveComponent.cpp" />
-    <ClCompile Include="RenderingStats.cpp" />
     <ClCompile Include="Renderer\RenderCommand\Private\BeginLineBatchCommand.cpp" />
     <ClCompile Include="Renderer\RenderCommand\Private\DrawIndexedPrimitivesCommand.cpp" />
     <ClCompile Include="Renderer\RenderCommand\Private\EndLineBatchCommand.cpp" />
@@ -380,7 +381,6 @@
     <ClInclude Include="MeshComponent.h" />
     <ClInclude Include="Object.h" />
     <ClInclude Include="PrimitiveComponent.h" />
-    <ClInclude Include="RenderingStats.h" />
     <ClInclude Include="Renderer\RenderCommand\Public\BeginLineBatchCommand.h" />
     <ClInclude Include="Renderer\RenderCommand\Public\DrawIndexedPrimitivesCommand.h" />
     <ClInclude Include="Renderer\RenderCommand\Public\EndLineBatchCommand.h" />

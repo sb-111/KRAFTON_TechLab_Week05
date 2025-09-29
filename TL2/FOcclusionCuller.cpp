@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "FOcclusionCuller.h"
 #include "Renderer/SceneView/Public/SceneView.h"
 #include "Renderer/SceneRenderer.h"
@@ -198,7 +198,7 @@ void FOcclusionCuller::PerformOcclusionCulling(const FSceneView* View, FSceneRen
     float cullingTimeMS = std::chrono::duration<float, std::milli>(endTime - startTime).count();
 
     // 통계 업데이트
-    UpdateStats(TotalActors, OccludedActors, cullingTimeMS, CurrentStats.HZBBuildTimeMS);
+    UpdateStats(TotalActors, OccludedActors, cullingTimeMS, static_cast<float>(CurrentStats.HZBBuildTimeMS));
 }
 
 bool FOcclusionCuller::IsActorOccluded(AActor* Actor, const FSceneView* View) const
